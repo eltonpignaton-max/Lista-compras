@@ -472,7 +472,7 @@ function App(){
 
                         <article className={`${x.tipo} ${x.comprado?'done':''}`}>
 
-                            <label className="product">
+                            <div className="product">
 
                                 <input
                                     type="checkbox"
@@ -494,7 +494,7 @@ function App(){
                                     </small>
                                 </span>
 
-                            </label>
+                            </div>
 
                             <div style={{
                                 display:'flex',
