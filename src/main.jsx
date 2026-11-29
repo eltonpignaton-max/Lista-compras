@@ -159,7 +159,6 @@ function FormularioInclusao({
 }){
 
     return (
-
         <form
             onSubmit={salvar}
             style={{
@@ -201,6 +200,152 @@ function FormularioInclusao({
     );
 }
 
+function IconePesquisa(){
+
+    return (
+        <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            aria-hidden="true"
+        >
+            <circle cx="10.5" cy="10.5" r="6.5"/>
+            <path d="M16 16L21 21"/>
+        </svg>
+    );
+}
+
+function FormularioPesquisa({
+    items,termo,setTermo,selecionar,cancelar
+}){
+
+    const encontrados=termo.trim()
+        ?items.filter(x=>
+            norm(x.descricao).includes(norm(termo))
+        )
+        :[];
+
+    return (
+
+        <div style={{
+            border:'2px solid #475569',
+            borderRadius:'10px',
+            padding:'14px',
+            margin:'8px 0 12px',
+            background:'#f8fafc'
+        }}>
+
+            <h3 style={{marginTop:0}}>
+                Pesquisar produto
+            </h3>
+
+            <input
+                autoFocus
+                type="search"
+                aria-label="Pesquisar em toda a lista"
+                placeholder="Digite o nome do produto..."
+                value={termo}
+                onChange={e=>setTermo(e.target.value)}
+                onKeyDown={e=>{
+
+                    if(e.key==='Escape')
+                        cancelar();
+
+                    if(e.key==='Enter'&&
+                       encontrados.length===1){
+
+                        e.preventDefault();
+                        selecionar(encontrados[0]);
+
+                    }
+
+                }}
+            />
+
+            {termo.trim()&&(
+
+                <p style={{
+                    fontSize:'12px',
+                    color:'#64748b'
+                }}>
+                    {encontrados.length} produto(s) encontrado(s)
+                </p>
+
+            )}
+
+            <div style={{
+                maxHeight:'300px',
+                overflowY:'auto'
+            }}>
+
+                {encontrados.map(x=>(
+
+                    <button
+                        key={x.id}
+                        type="button"
+                        onClick={()=>selecionar(x)}
+                        style={{
+                            display:'block',
+                            width:'100%',
+                            textAlign:'left',
+                            background:'#ffffff',
+                            color:'#1e293b',
+                            border:'1px solid #cbd5e1',
+                            borderRadius:'7px',
+                            padding:'10px',
+                            marginBottom:'6px'
+                        }}
+                    >
+
+                        <strong>{x.descricao}</strong>
+
+                        <div style={{
+                            fontSize:'12px',
+                            marginTop:'3px'
+                        }}>
+
+                            {x.quantidade} {x.unidade}
+                            {' · '}{tipos[x.tipo]}
+
+                            <span style={{
+                                color:x.comprado
+                                    ?'#15803d'
+                                    :'#b45309'
+                            }}>
+                                {x.comprado
+                                    ?' · Comprado'
+                                    :' · Pendente'}
+                            </span>
+
+                        </div>
+
+                    </button>
+
+                ))}
+
+            </div>
+
+            {termo.trim()&&!encontrados.length&&
+                <p>Nenhum produto encontrado.</p>
+            }
+
+            <button
+                type="button"
+                className="secondary"
+                onClick={cancelar}
+                style={{marginTop:'8px'}}
+            >
+                Cancelar pesquisa
+            </button>
+
+        </div>
+    );
+}
+
 function App(){
 
     const [session,S]=useState(null);
@@ -218,6 +363,10 @@ function App(){
 
     const [incluirAbaixo,IncluirAbaixo]=useState(null);
     const [destacado,Destacado]=useState(null);
+    const [motivoDestaque,MotivoDestaque]=useState('');
+
+    const [pesquisaAbaixo,PesquisaAbaixo]=useState(null);
+    const [termoPesquisa,TermoPesquisa]=useState('');
 
     const [editando,Editando]=useState(null);
     const [editForm,EditForm]=useState(vazio);
@@ -297,7 +446,10 @@ function App(){
             N(false);
             F(vazio);
             IncluirAbaixo(null);
+            PesquisaAbaixo(null);
+            TermoPesquisa('');
             Destacado(null);
+            MotivoDestaque('');
             Editando(null);
             EditForm(vazio);
             Historico([]);
@@ -306,28 +458,42 @@ function App(){
 
     },[session?.user.id]);
 
+    const produtoDestacadoExiste=items.some(
+        x=>x.id===destacado
+    );
+
     useEffect(()=>{
 
-        if(!destacado)return;
+        if(!destacado||!produtoDestacadoExiste)return;
 
-        const elemento=document.getElementById(
-            `produto-${destacado}`
-        );
+        const frame=requestAnimationFrame(()=>{
 
-        if(!elemento)return;
+            const elemento=document.getElementById(
+                `produto-${destacado}`
+            );
 
-        elemento.scrollIntoView({
-            behavior:'smooth',
-            block:'center'
+            if(elemento){
+
+                elemento.scrollIntoView({
+                    behavior:'smooth',
+                    block:'center'
+                });
+
+            }
+
         });
 
         const timer=setTimeout(()=>{
             Destacado(null);
+            MotivoDestaque('');
         },4000);
 
-        return()=>clearTimeout(timer);
+        return()=>{
+            cancelAnimationFrame(frame);
+            clearTimeout(timer);
+        };
 
-    },[destacado,items]);
+    },[destacado,produtoDestacadoExiste,motivoDestaque]);
 
     async function run(fn){
 
@@ -365,10 +531,51 @@ function App(){
         EditForm(vazio);
     }
 
+    function cancelarPesquisa(){
+
+        PesquisaAbaixo(null);
+        TermoPesquisa('');
+    }
+
+    function fecharFormularios(){
+
+        cancelarInclusao();
+        cancelarAlteracao();
+        cancelarPesquisa();
+    }
+
+    function abrirPesquisa(x){
+
+        const jaAberta=pesquisaAbaixo===x.id;
+
+        fecharFormularios();
+        Destacado(null);
+        MotivoDestaque('');
+        Err('');
+
+        if(!jaAberta){
+
+            PesquisaAbaixo(x.id);
+            TermoPesquisa('');
+
+        }
+    }
+
+    function localizarProduto(x){
+
+        fecharFormularios();
+
+        T('');
+        St('todos');
+        B('');
+
+        MotivoDestaque('pesquisa');
+        Destacado(x.id);
+    }
+
     function abrirInclusao(x=null){
 
-        cancelarAlteracao();
-        cancelarInclusao();
+        fecharFormularios();
         HistoricoAberto(false);
         Err('');
 
@@ -411,6 +618,7 @@ function App(){
 
             await load();
 
+            MotivoDestaque('inclusao');
             Destacado(data.id);
 
         });
@@ -418,7 +626,7 @@ function App(){
 
     function abrirAlteracao(x){
 
-        cancelarInclusao();
+        fecharFormularios();
         Err('');
 
         EditForm({
@@ -602,9 +810,9 @@ function App(){
                     db.rpc('substituir_lista',{itens:data})
                 );
 
-                cancelarAlteracao();
-                cancelarInclusao();
+                fecharFormularios();
                 Destacado(null);
+                MotivoDestaque('');
                 HistoricoAberto(false);
             }
 
@@ -691,6 +899,10 @@ function App(){
         )&&
         norm(x.descricao).includes(norm(busca))
     );
+
+    const corDestaque=motivoDestaque==='pesquisa'
+        ?'#2563eb'
+        :'#16a34a';
 
     return (
 
@@ -782,8 +994,7 @@ function App(){
                     }}
                     onClick={()=>{
 
-                        cancelarAlteracao();
-                        cancelarInclusao();
+                        fecharFormularios();
                         PaginaHist(0);
                         HistoricoAberto(!historicoAberto);
 
@@ -1010,8 +1221,7 @@ function App(){
                         placeholder="Pesquisar produto…"
                         value={busca}
                         onChange={e=>{
-                            cancelarAlteracao();
-                            cancelarInclusao();
+                            fecharFormularios();
                             B(e.target.value);
                         }}
                     />
@@ -1027,8 +1237,7 @@ function App(){
                                     tipo===k?'':'secondary'
                                 }
                                 onClick={()=>{
-                                    cancelarAlteracao();
-                                    cancelarInclusao();
+                                    fecharFormularios();
                                     T(k);
                                 }}
                             >
@@ -1053,8 +1262,7 @@ function App(){
                                     status===k?'':'secondary'
                                 }
                                 onClick={()=>{
-                                    cancelarAlteracao();
-                                    cancelarInclusao();
+                                    fecharFormularios();
                                     St(k);
                                 }}
                             >
@@ -1077,10 +1285,12 @@ function App(){
                                     style={{
                                         display:'block',
                                         outline:destacado===x.id
-                                            ?'3px solid #16a34a'
+                                            ?`3px solid ${corDestaque}`
                                             :undefined,
                                         background:destacado===x.id
-                                            ?'#dcfce7'
+                                            ?motivoDestaque==='pesquisa'
+                                                ?'#dbeafe'
+                                                :'#dcfce7'
                                             :undefined,
                                         transition:'background 0.3s'
                                     }}
@@ -1112,7 +1322,8 @@ function App(){
                                                 disabled={
                                                     busy||
                                                     editando===x.id||
-                                                    incluirAbaixo===x.id
+                                                    incluirAbaixo===x.id||
+                                                    pesquisaAbaixo===x.id
                                                 }
                                                 style={{
                                                     width:'24px',
@@ -1161,6 +1372,27 @@ function App(){
                                             flexShrink:0,
                                             marginLeft:'auto'
                                         }}>
+
+                                            <button
+                                                type="button"
+                                                disabled={busy}
+                                                title="Pesquisar produto"
+                                                aria-label={`Pesquisar a partir de ${x.descricao}`}
+                                                style={{
+                                                    background:'#475569',
+                                                    color:'#fff',
+                                                    padding:'7px',
+                                                    minWidth:'34px',
+                                                    display:'flex',
+                                                    alignItems:'center',
+                                                    justifyContent:'center'
+                                                }}
+                                                onClick={()=>
+                                                    abrirPesquisa(x)
+                                                }
+                                            >
+                                                <IconePesquisa/>
+                                            </button>
 
                                             <button
                                                 type="button"
@@ -1231,6 +1463,9 @@ function App(){
                                                             if(incluirAbaixo===x.id)
                                                                 cancelarInclusao();
 
+                                                            if(pesquisaAbaixo===x.id)
+                                                                cancelarPesquisa();
+
                                                         });
                                                     }
 
@@ -1282,12 +1517,14 @@ function App(){
                                         {destacado===x.id&&(
 
                                             <div style={{
-                                                color:'#15803d',
+                                                color:corDestaque,
                                                 fontSize:'12px',
                                                 fontWeight:'bold',
                                                 marginTop:'4px'
                                             }}>
-                                                ✓ Produto incluído com sucesso
+                                                {motivoDestaque==='pesquisa'
+                                                    ?'Produto localizado'
+                                                    :'✓ Produto incluído com sucesso'}
                                             </div>
 
                                         )}
@@ -1295,6 +1532,18 @@ function App(){
                                     </div>
 
                                 </article>
+
+                                {pesquisaAbaixo===x.id&&(
+
+                                    <FormularioPesquisa
+                                        items={items}
+                                        termo={termoPesquisa}
+                                        setTermo={TermoPesquisa}
+                                        selecionar={localizarProduto}
+                                        cancelar={cancelarPesquisa}
+                                    />
+
+                                )}
 
                                 {incluirAbaixo===x.id&&(
 
