@@ -18,7 +18,10 @@ const norm=s=>String(s??'')
 .trim().toLowerCase();
 
 function validar(x){
-    const q=Number(String(x.quantidade).trim().replace(',','.'));
+
+    const q=Number(
+        String(x.quantidade).trim().replace(',','.')
+    );
 
     const p={
         quantidade:q,
@@ -56,13 +59,14 @@ function App(){
     const seq=useRef(0);
 
     async function load(){
+
         const n=++seq.current;
 
         const {data,error}=await db
-        .from('produtos')
-        .select('*')
-        .order('descricao')
-        .limit(10000);
+            .from('produtos')
+            .select('*')
+            .order('descricao')
+            .limit(10000);
 
         if(n!==seq.current)return;
 
@@ -71,6 +75,7 @@ function App(){
     }
 
     useEffect(()=>{
+
         if(!db)return;
 
         db.auth.getSession().then(({data})=>{
@@ -84,22 +89,24 @@ function App(){
         });
 
         return()=>data.subscription.unsubscribe();
+
     },[]);
 
     useEffect(()=>{
+
         if(!session)return;
 
         load();
 
         const c=db.channel('compras')
-        .on('postgres_changes',{
-            event:'*',
-            schema:'public',
-            table:'produtos'
-        },load)
-        .subscribe(s=>{
-            if(s==='SUBSCRIBED')load();
-        });
+            .on('postgres_changes',{
+                event:'*',
+                schema:'public',
+                table:'produtos'
+            },load)
+            .subscribe(s=>{
+                if(s==='SUBSCRIBED')load();
+            });
 
         const timer=setInterval(load,15000);
 
@@ -111,9 +118,11 @@ function App(){
             Editando(null);
             EditForm(vazio);
         };
+
     },[session?.user.id]);
 
     async function run(fn){
+
         U(true);
         Err('');
 
@@ -127,12 +136,16 @@ function App(){
     }
 
     async function write(p){
+
         const {error}=await p;
+
         if(error)throw error;
+
         await load();
     }
 
     function abrirAlteracao(x){
+
         N(false);
         Err('');
 
@@ -147,11 +160,13 @@ function App(){
     }
 
     function cancelarAlteracao(){
+
         Editando(null);
         EditForm(vazio);
     }
 
     async function salvarAlteracao(e){
+
         e.preventDefault();
 
         await run(async()=>{
@@ -159,11 +174,11 @@ function App(){
             const dados=validar(editForm);
 
             const {data,error}=await db
-            .from('produtos')
-            .update(dados)
-            .eq('id',editando)
-            .select('id')
-            .maybeSingle();
+                .from('produtos')
+                .update(dados)
+                .eq('id',editando)
+                .select('id')
+                .maybeSingle();
 
             if(error)throw error;
 
@@ -171,11 +186,26 @@ function App(){
                 throw Error('Este produto não está mais disponível na lista.');
 
             await load();
+
             cancelarAlteracao();
         });
     }
 
+    async function marcarProduto(id,comprado){
+
+        await run(async()=>{
+
+            await write(
+                db.from('produtos')
+                .update({comprado:comprado})
+                .eq('id',id)
+            );
+
+        });
+    }
+
     async function importar(f){
+
         if(!f)return;
 
         await run(async()=>{
@@ -197,30 +227,47 @@ function App(){
             ];
 
             if(cols.some(c=>!h.includes(c)))
-                throw Error('Cabeçalho obrigatório: Quantidade, Unidade, Tipo, Descrição');
+                throw Error(
+                    'Cabeçalho obrigatório: Quantidade, Unidade, Tipo, Descrição'
+                );
 
             const data=rows
-            .map((r,i)=>({r,i}))
-            .filter(({r})=>r.some(v=>String(v).trim()))
-            .map(({r,i})=>{
-                try{
-                    return validar(
-                        Object.fromEntries(
-                            cols.map(c=>[c,r[h.indexOf(c)]])
-                        )
-                    );
-                }catch(e){
-                    throw Error(`Linha ${i+2}: ${e.message}`);
-                }
-            });
+                .map((r,i)=>({r,i}))
+                .filter(({r})=>
+                    r.some(v=>String(v).trim())
+                )
+                .map(({r,i})=>{
+
+                    try{
+
+                        return validar(
+                            Object.fromEntries(
+                                cols.map(c=>[
+                                    c,
+                                    r[h.indexOf(c)]
+                                ])
+                            )
+                        );
+
+                    }catch(e){
+
+                        throw Error(
+                            `Linha ${i+2}: ${e.message}`
+                        );
+                    }
+                });
 
             if(!data.length)
                 throw Error('Planilha vazia');
 
             if(data.length>1000)
-                throw Error('Limite inicial: 1000 produtos por importação');
+                throw Error(
+                    'Limite inicial: 1000 produtos por importação'
+                );
 
-            if(confirm(`Substituir toda a lista atual por ${data.length} produtos? Esta ação apaga a lista anterior.`)){
+            if(confirm(
+                `Substituir toda a lista atual por ${data.length} produtos? Esta ação apaga a lista anterior.`
+            )){
 
                 await write(
                     db.rpc('substituir_lista',{itens:data})
@@ -228,37 +275,50 @@ function App(){
 
                 cancelarAlteracao();
             }
+
         });
 
-        if(file.current)file.current.value='';
+        if(file.current)
+            file.current.value='';
     }
 
     if(!db)
-        return <main>Configure as variáveis do Supabase conforme o README.</main>;
+        return (
+            <main>
+                Configure as variáveis do Supabase conforme o README.
+            </main>
+        );
 
     if(!ready)
         return <main>Carregando…</main>;
 
     if(!session)
         return (
+
             <main>
+
                 <h1>Lista de Compras</h1>
 
                 <form onSubmit={e=>{
+
                     e.preventDefault();
 
                     run(async()=>{
-                        const {error}=await db.auth.signInWithPassword({
-                            email,
-                            password:senha
-                        });
+
+                        const {error}=await db.auth
+                            .signInWithPassword({
+                                email,
+                                password:senha
+                            });
 
                         if(error)throw error;
                     });
+
                 }}>
 
                     <label>
                         E-mail
+
                         <input
                             type="email"
                             required
@@ -269,6 +329,7 @@ function App(){
 
                     <label>
                         Senha
+
                         <input
                             type="password"
                             required
@@ -277,10 +338,14 @@ function App(){
                         />
                     </label>
 
-                    <button disabled={busy}>Entrar</button>
+                    <button disabled={busy}>
+                        Entrar
+                    </button>
+
                 </form>
 
                 {erro&&<p role="alert">{erro}</p>}
+
             </main>
         );
 
@@ -288,14 +353,19 @@ function App(){
 
     const vis=items.filter(x=>
         (!tipo||x.tipo===tipo)&&
-        (status==='todos'||x.comprado===(status==='comprado'))&&
+        (
+            status==='todos'||
+            x.comprado===(status==='comprado')
+        )&&
         norm(x.descricao).includes(norm(busca))
     );
 
     return (
+
         <main>
 
             <header>
+
                 <h1>Lista de Compras</h1>
 
                 <button
@@ -304,15 +374,32 @@ function App(){
                 >
                     Sair
                 </button>
+
             </header>
 
             <div className="stats">
-                <div>Total<strong>{items.length}</strong></div>
-                <div>Comprados<strong>{feitos}</strong></div>
-                <div>Pendentes<strong>{items.length-feitos}</strong></div>
+
+                <div>
+                    Total
+                    <strong>{items.length}</strong>
+                </div>
+
+                <div>
+                    Comprados
+                    <strong>{feitos}</strong>
+                </div>
+
+                <div>
+                    Pendentes
+                    <strong>{items.length-feitos}</strong>
+                </div>
+
             </div>
 
-            <progress max={items.length||1} value={feitos}/>
+            <progress
+                max={items.length||1}
+                value={feitos}
+            />
 
             <div className="actions">
 
@@ -334,8 +421,10 @@ function App(){
                 <button
                     disabled={busy}
                     onClick={()=>{
+
                         cancelarAlteracao();
                         N(!novo);
+
                     }}
                 >
                     + Incluir produto
@@ -346,13 +435,19 @@ function App(){
             {erro&&<p role="alert">{erro}</p>}
 
             {novo&&(
+
                 <form onSubmit={e=>{
+
                     e.preventDefault();
 
                     run(async()=>{
+
                         await write(
                             db.from('produtos')
-                            .insert({...validar(form),manual:true})
+                            .insert({
+                                ...validar(form),
+                                manual:true
+                            })
                         );
 
                         F(vazio);
@@ -360,54 +455,84 @@ function App(){
                         T('');
                         St('pendente');
                         B('');
+
                     });
+
                 }}>
 
                     <label>
                         Descrição
+
                         <input
                             required
                             value={form.descricao}
-                            onChange={e=>F({...form,descricao:e.target.value})}
+                            onChange={e=>F({
+                                ...form,
+                                descricao:e.target.value
+                            })}
                         />
+
                     </label>
 
                     <div className="actions">
 
                         <label>
                             Quantidade
+
                             <input
                                 required
                                 inputMode="decimal"
                                 value={form.quantidade}
-                                onChange={e=>F({...form,quantidade:e.target.value})}
+                                onChange={e=>F({
+                                    ...form,
+                                    quantidade:e.target.value
+                                })}
                             />
+
                         </label>
 
                         <label>
                             Unidade
+
                             <input
                                 required
                                 value={form.unidade}
-                                onChange={e=>F({...form,unidade:e.target.value})}
+                                onChange={e=>F({
+                                    ...form,
+                                    unidade:e.target.value
+                                })}
                             />
+
                         </label>
 
                         <label>
                             Tipo
+
                             <select
                                 value={form.tipo}
-                                onChange={e=>F({...form,tipo:e.target.value})}
+                                onChange={e=>F({
+                                    ...form,
+                                    tipo:e.target.value
+                                })}
                             >
+
                                 {Object.entries(tipos).map(([k,v])=>
-                                    <option key={k} value={k}>{v}</option>
+
+                                    <option key={k} value={k}>
+                                        {v}
+                                    </option>
+
                                 )}
+
                             </select>
+
                         </label>
 
                     </div>
 
-                    <button disabled={busy}>Salvar</button>
+                    <button disabled={busy}>
+                        Salvar
+                    </button>
 
                     <button
                         type="button"
@@ -425,43 +550,58 @@ function App(){
                 placeholder="Pesquisar produto…"
                 value={busca}
                 onChange={e=>{
+
                     cancelarAlteracao();
                     B(e.target.value);
+
                 }}
             />
 
             <nav>
-                {[['','Todos'],...Object.entries(tipos)].map(([k,v])=>
+
+                {[['','Todos'],...Object.entries(tipos)]
+                .map(([k,v])=>
+
                     <button
                         key={k}
                         className={tipo===k?'':'secondary'}
                         onClick={()=>{
+
                             cancelarAlteracao();
                             T(k);
+
                         }}
                     >
                         {v}
                     </button>
+
                 )}
+
             </nav>
 
             <nav>
+
                 {[
                     ['pendente','Pendentes'],
                     ['comprado','Comprados'],
                     ['todos','Todos']
                 ].map(([k,v])=>
+
                     <button
                         key={k}
                         className={status===k?'':'secondary'}
                         onClick={()=>{
+
                             cancelarAlteracao();
                             St(k);
+
                         }}
                     >
                         {v}
                     </button>
+
                 )}
+
             </nav>
 
             <section>
@@ -470,28 +610,66 @@ function App(){
 
                     <React.Fragment key={x.id}>
 
-                        <article className={`${x.tipo} ${x.comprado?'done':''}`}>
+                        <article
+                            className={`${x.tipo} ${x.comprado?'done':''}`}
+                        >
 
-                            <div className="product">
+                            {/* Marcação exclusiva pelo checkbox */}
+
+                            <div
+                                className="product"
+                                style={{
+                                    display:'flex',
+                                    alignItems:'center',
+                                    gap:'10px',
+                                    flex:'1',
+                                    minWidth:0,
+                                    cursor:'default'
+                                }}
+                            >
 
                                 <input
                                     type="checkbox"
-                                    checked={x.comprado}
+                                    aria-label={`Marcar ${x.descricao} como comprado`}
+                                    checked={!!x.comprado}
                                     disabled={busy||editando===x.id}
-                                    onChange={e=>run(()=>write(
-                                        db.from('produtos')
-                                        .update({comprado:e.target.checked})
-                                        .eq('id',x.id)
-                                    ))}
+                                    style={{
+                                        width:'24px',
+                                        height:'24px',
+                                        minWidth:'24px',
+                                        flex:'0 0 24px',
+                                        margin:0,
+                                        cursor:'pointer'
+                                    }}
+                                    onClick={e=>{
+                                        e.stopPropagation();
+                                    }}
+                                    onChange={e=>{
+
+                                        marcarProduto(
+                                            x.id,
+                                            e.target.checked
+                                        );
+
+                                    }}
                                 />
 
-                                <span>
+                                {/* Descrição sem função de marcação */}
+
+                                <span style={{
+                                    cursor:'default',
+                                    minWidth:0,
+                                    overflowWrap:'anywhere'
+                                }}>
+
                                     <b>{x.descricao}</b>
+
                                     <small>
                                         {x.quantidade} {x.unidade}
                                         {' · '}{tipos[x.tipo]}
                                         {x.manual?' · Extra':''}
                                     </small>
+
                                 </span>
 
                             </div>
@@ -517,12 +695,18 @@ function App(){
                                 </button>
 
                                 <button
+                                    type="button"
                                     className="delete"
                                     disabled={busy}
                                     aria-label={`Excluir ${x.descricao}`}
                                     onClick={()=>{
-                                        if(confirm(`Excluir ${x.descricao}?`))
+
+                                        if(confirm(
+                                            `Excluir ${x.descricao}?`
+                                        )){
+
                                             run(async()=>{
+
                                                 await write(
                                                     db.from('produtos')
                                                     .delete()
@@ -531,7 +715,10 @@ function App(){
 
                                                 if(editando===x.id)
                                                     cancelarAlteracao();
+
                                             });
+                                        }
+
                                     }}
                                 >
                                     Excluir
@@ -555,10 +742,13 @@ function App(){
 
                                 <h3>Alterar produto</h3>
 
-                                {erro&&<p role="alert">{erro}</p>}
+                                {erro&&
+                                    <p role="alert">{erro}</p>
+                                }
 
                                 <label>
                                     Descrição
+
                                     <input
                                         autoFocus
                                         required
@@ -568,12 +758,14 @@ function App(){
                                             descricao:e.target.value
                                         })}
                                     />
+
                                 </label>
 
                                 <div className="actions">
 
                                     <label>
                                         Quantidade
+
                                         <input
                                             required
                                             inputMode="decimal"
@@ -583,10 +775,12 @@ function App(){
                                                 quantidade:e.target.value
                                             })}
                                         />
+
                                     </label>
 
                                     <label>
                                         Unidade
+
                                         <input
                                             required
                                             value={editForm.unidade}
@@ -595,10 +789,12 @@ function App(){
                                                 unidade:e.target.value
                                             })}
                                         />
+
                                     </label>
 
                                     <label>
                                         Tipo
+
                                         <select
                                             value={editForm.tipo}
                                             onChange={e=>EditForm({
@@ -606,10 +802,21 @@ function App(){
                                                 tipo:e.target.value
                                             })}
                                         >
-                                            {Object.entries(tipos).map(([k,v])=>
-                                                <option key={k} value={k}>{v}</option>
+
+                                            {Object.entries(tipos)
+                                            .map(([k,v])=>
+
+                                                <option
+                                                    key={k}
+                                                    value={k}
+                                                >
+                                                    {v}
+                                                </option>
+
                                             )}
+
                                         </select>
+
                                     </label>
 
                                 </div>
@@ -632,6 +839,7 @@ function App(){
                                 </div>
 
                             </form>
+
                         )}
 
                     </React.Fragment>
@@ -648,4 +856,6 @@ function App(){
     );
 }
 
-createRoot(document.getElementById('root')).render(<App/>);
+createRoot(
+    document.getElementById('root')
+).render(<App/>);
