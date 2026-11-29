@@ -10,12 +10,47 @@ const key=import.meta.env.VITE_SUPABASE_ANON_KEY;
 const db=url&&key?createClient(url,key):null;
 
 const tipos={F:'Feira',G:'Gelado',O:'Outros'};
-const vazio={quantidade:'1',unidade:'UN',tipo:'F',descricao:''};
+
+const operacoes={
+    INCLUSAO:'Inclusão',
+    ALTERACAO:'Alteração',
+    COMPRA:'Compra',
+    DESMARCACAO:'Desmarcação',
+    EXCLUSAO:'Exclusão'
+};
+
+const vazio={
+    quantidade:'1',
+    unidade:'UN',
+    tipo:'F',
+    descricao:''
+};
 
 const norm=s=>String(s??'')
 .normalize('NFD')
 .replace(/[\u0300-\u036f]/g,'')
 .trim().toLowerCase();
+
+function nomeUsuario(email){
+    if(!email)return 'Não registrado';
+
+    const nome=email.split('@')[0];
+
+    return nome.charAt(0).toUpperCase()+nome.slice(1);
+}
+
+function dataHora(data){
+    if(!data)return '';
+
+    return new Date(data).toLocaleString('pt-BR',{
+        timeZone:'America/Sao_Paulo',
+        day:'2-digit',
+        month:'2-digit',
+        year:'numeric',
+        hour:'2-digit',
+        minute:'2-digit'
+    });
+}
 
 function validar(x){
 
@@ -37,6 +72,90 @@ function validar(x){
     return p;
 }
 
+function CamposProduto({form,setForm,focus=false}){
+
+    return (
+        <>
+            <label>
+                Descrição
+                <input
+                    autoFocus={focus}
+                    required
+                    value={form.descricao}
+                    onChange={e=>setForm({
+                        ...form,
+                        descricao:e.target.value
+                    })}
+                />
+            </label>
+
+            <div className="actions">
+
+                <label>
+                    Quantidade
+                    <input
+                        required
+                        inputMode="decimal"
+                        value={form.quantidade}
+                        onChange={e=>setForm({
+                            ...form,
+                            quantidade:e.target.value
+                        })}
+                    />
+                </label>
+
+                <label>
+                    Unidade
+                    <input
+                        required
+                        value={form.unidade}
+                        onChange={e=>setForm({
+                            ...form,
+                            unidade:e.target.value
+                        })}
+                    />
+                </label>
+
+                <label>
+                    Tipo
+                    <select
+                        value={form.tipo}
+                        onChange={e=>setForm({
+                            ...form,
+                            tipo:e.target.value
+                        })}
+                    >
+                        {Object.entries(tipos).map(([k,v])=>
+                            <option key={k} value={k}>
+                                {v}
+                            </option>
+                        )}
+                    </select>
+                </label>
+
+            </div>
+        </>
+    );
+}
+
+function Responsavel({titulo,usuario,data,cor}){
+
+    return (
+        <div style={{
+            fontSize:'11px',
+            lineHeight:'1.5',
+            color:cor||'#64748b',
+            overflowWrap:'anywhere'
+        }}>
+            <strong>{titulo}: </strong>
+            <span title={usuario||''}>
+                {nomeUsuario(usuario)}
+            </span>
+            {data&&` — ${dataHora(data)}`}
+        </div>
+    );
+}
+
 function App(){
 
     const [session,S]=useState(null);
@@ -55,8 +174,19 @@ function App(){
     const [editando,Editando]=useState(null);
     const [editForm,EditForm]=useState(vazio);
 
+    const [historicoAberto,HistoricoAberto]=useState(false);
+    const [historico,Historico]=useState([]);
+    const [buscaHist,BuscaHist]=useState('');
+    const [filtroHist,FiltroHist]=useState('');
+    const [paginaHist,PaginaHist]=useState(0);
+    const [totalHist,TotalHist]=useState(0);
+    const [carregandoHist,CarregandoHist]=useState(false);
+
     const file=useRef();
     const seq=useRef(0);
+    const seqHist=useRef(0);
+
+    const tamanhoPagina=100;
 
     async function load(){
 
@@ -71,7 +201,7 @@ function App(){
         if(n!==seq.current)return;
 
         if(error)Err(error.message);
-        else I(data);
+        else I(data||[]);
     }
 
     useEffect(()=>{
@@ -114,9 +244,12 @@ function App(){
             clearInterval(timer);
             db.removeChannel(c);
             ++seq.current;
+            ++seqHist.current;
             I([]);
             Editando(null);
             EditForm(vazio);
+            Historico([]);
+            HistoricoAberto(false);
         };
 
     },[session?.user.id]);
@@ -183,7 +316,7 @@ function App(){
             if(error)throw error;
 
             if(!data)
-                throw Error('Este produto não está mais disponível na lista.');
+                throw Error('Este produto não está mais disponível.');
 
             await load();
 
@@ -197,12 +330,75 @@ function App(){
 
             await write(
                 db.from('produtos')
-                .update({comprado:comprado})
+                .update({comprado})
                 .eq('id',id)
             );
 
         });
     }
+
+    async function carregarHistorico(){
+
+        const n=++seqHist.current;
+
+        CarregandoHist(true);
+        Err('');
+
+        try{
+
+            let consulta=db
+                .from('historico_produtos')
+                .select('*',{count:'exact'});
+
+            if(filtroHist)
+                consulta=consulta.eq('operacao',filtroHist);
+
+            if(buscaHist.trim())
+                consulta=consulta.ilike(
+                    'descricao',
+                    `%${buscaHist.trim()}%`
+                );
+
+            const inicio=paginaHist*tamanhoPagina;
+
+            const {data,error,count}=await consulta
+                .order('data_hora',{ascending:false})
+                .order('id',{ascending:false})
+                .range(inicio,inicio+tamanhoPagina-1);
+
+            if(n!==seqHist.current)return;
+
+            if(error)throw error;
+
+            Historico(data||[]);
+            TotalHist(count||0);
+
+        }catch(e){
+
+            if(n===seqHist.current)
+                Err(e.message);
+
+        }finally{
+
+            if(n===seqHist.current)
+                CarregandoHist(false);
+        }
+    }
+
+    useEffect(()=>{
+
+        if(session&&historicoAberto)
+            carregarHistorico();
+
+        return()=>{++seqHist.current};
+
+    },[
+        historicoAberto,
+        paginaHist,
+        filtroHist,
+        buscaHist,
+        session?.user.id
+    ]);
 
     async function importar(f){
 
@@ -285,7 +481,7 @@ function App(){
     if(!db)
         return (
             <main>
-                Configure as variáveis do Supabase conforme o README.
+                Configure as variáveis do Supabase.
             </main>
         );
 
@@ -312,13 +508,14 @@ function App(){
                             });
 
                         if(error)throw error;
+
+                        P('');
                     });
 
                 }}>
 
                     <label>
                         E-mail
-
                         <input
                             type="email"
                             required
@@ -329,7 +526,6 @@ function App(){
 
                     <label>
                         Senha
-
                         <input
                             type="password"
                             required
@@ -377,6 +573,16 @@ function App(){
 
             </header>
 
+            <div style={{
+                fontSize:'12px',
+                color:'#64748b',
+                marginBottom:'12px'
+            }}>
+                Usuário conectado: <strong>
+                    {nomeUsuario(session.user.email)}
+                </strong>
+            </div>
+
             <div className="stats">
 
                 <div>
@@ -401,7 +607,8 @@ function App(){
                 value={feitos}
             />
 
-            <div className="actions">
+            <div className="actions"
+                 style={{flexWrap:'wrap'}}>
 
                 <button
                     disabled={busy}
@@ -423,6 +630,7 @@ function App(){
                     onClick={()=>{
 
                         cancelarAlteracao();
+                        HistoricoAberto(false);
                         N(!novo);
 
                     }}
@@ -430,427 +638,564 @@ function App(){
                     + Incluir produto
                 </button>
 
+                <button
+                    type="button"
+                    disabled={busy}
+                    style={{
+                        background:'#475569',
+                        color:'#fff'
+                    }}
+                    onClick={()=>{
+
+                        cancelarAlteracao();
+                        N(false);
+                        PaginaHist(0);
+                        HistoricoAberto(!historicoAberto);
+
+                    }}
+                >
+                    {historicoAberto
+                        ?'Voltar à lista'
+                        :'Histórico'}
+                </button>
+
             </div>
 
             {erro&&<p role="alert">{erro}</p>}
 
-            {novo&&(
+            {historicoAberto?(
 
-                <form onSubmit={e=>{
+                <section>
 
-                    e.preventDefault();
+                    <h2>Histórico de movimentações</h2>
 
-                    run(async()=>{
-
-                        await write(
-                            db.from('produtos')
-                            .insert({
-                                ...validar(form),
-                                manual:true
-                            })
-                        );
-
-                        F(vazio);
-                        N(false);
-                        T('');
-                        St('pendente');
-                        B('');
-
-                    });
-
-                }}>
-
-                    <label>
-                        Descrição
-
-                        <input
-                            required
-                            value={form.descricao}
-                            onChange={e=>F({
-                                ...form,
-                                descricao:e.target.value
-                            })}
-                        />
-
-                    </label>
+                    <input
+                        placeholder="Pesquisar produto no histórico…"
+                        value={buscaHist}
+                        onChange={e=>{
+                            BuscaHist(e.target.value);
+                            PaginaHist(0);
+                        }}
+                    />
 
                     <div className="actions">
 
-                        <label>
-                            Quantidade
+                        <select
+                            value={filtroHist}
+                            onChange={e=>{
+                                FiltroHist(e.target.value);
+                                PaginaHist(0);
+                            }}
+                        >
 
-                            <input
-                                required
-                                inputMode="decimal"
-                                value={form.quantidade}
-                                onChange={e=>F({
-                                    ...form,
-                                    quantidade:e.target.value
-                                })}
-                            />
+                            <option value="">
+                                Todas as operações
+                            </option>
 
-                        </label>
+                            {Object.entries(operacoes)
+                            .map(([k,v])=>
+                                <option key={k} value={k}>
+                                    {v}
+                                </option>
+                            )}
 
-                        <label>
-                            Unidade
+                        </select>
 
-                            <input
-                                required
-                                value={form.unidade}
-                                onChange={e=>F({
-                                    ...form,
-                                    unidade:e.target.value
-                                })}
-                            />
-
-                        </label>
-
-                        <label>
-                            Tipo
-
-                            <select
-                                value={form.tipo}
-                                onChange={e=>F({
-                                    ...form,
-                                    tipo:e.target.value
-                                })}
-                            >
-
-                                {Object.entries(tipos).map(([k,v])=>
-
-                                    <option key={k} value={k}>
-                                        {v}
-                                    </option>
-
-                                )}
-
-                            </select>
-
-                        </label>
+                        <button
+                            type="button"
+                            className="secondary"
+                            disabled={carregandoHist}
+                            onClick={carregarHistorico}
+                        >
+                            Atualizar
+                        </button>
 
                     </div>
 
-                    <button disabled={busy}>
-                        Salvar
-                    </button>
+                    <p style={{fontSize:'13px'}}>
+                        {totalHist} movimentações encontradas
+                    </p>
 
-                    <button
-                        type="button"
-                        className="secondary"
-                        onClick={()=>N(false)}
-                    >
-                        Cancelar
-                    </button>
+                    {carregandoHist&&
+                        <p>Carregando histórico…</p>
+                    }
 
-                </form>
-            )}
+                    {!carregandoHist&&historico.map(h=>(
 
-            <input
-                aria-label="Pesquisar"
-                placeholder="Pesquisar produto…"
-                value={busca}
-                onChange={e=>{
-
-                    cancelarAlteracao();
-                    B(e.target.value);
-
-                }}
-            />
-
-            <nav>
-
-                {[['','Todos'],...Object.entries(tipos)]
-                .map(([k,v])=>
-
-                    <button
-                        key={k}
-                        className={tipo===k?'':'secondary'}
-                        onClick={()=>{
-
-                            cancelarAlteracao();
-                            T(k);
-
-                        }}
-                    >
-                        {v}
-                    </button>
-
-                )}
-
-            </nav>
-
-            <nav>
-
-                {[
-                    ['pendente','Pendentes'],
-                    ['comprado','Comprados'],
-                    ['todos','Todos']
-                ].map(([k,v])=>
-
-                    <button
-                        key={k}
-                        className={status===k?'':'secondary'}
-                        onClick={()=>{
-
-                            cancelarAlteracao();
-                            St(k);
-
-                        }}
-                    >
-                        {v}
-                    </button>
-
-                )}
-
-            </nav>
-
-            <section>
-
-                {vis.map(x=>(
-
-                    <React.Fragment key={x.id}>
-
-                        <article
-                            className={`${x.tipo} ${x.comprado?'done':''}`}
+                        <div
+                            key={h.id}
+                            style={{
+                                border:'1px solid #cbd5e1',
+                                borderRadius:'8px',
+                                padding:'12px',
+                                marginBottom:'8px'
+                            }}
                         >
 
-                            {/* Marcação exclusiva pelo checkbox */}
+                            <strong>
+                                {h.descricao}
+                            </strong>
 
-                            <div
-                                className="product"
-                                style={{
-                                    display:'flex',
-                                    alignItems:'center',
-                                    gap:'10px',
-                                    flex:'1',
-                                    minWidth:0,
-                                    cursor:'default'
-                                }}
-                            >
+                            <div style={{
+                                fontSize:'13px',
+                                marginTop:'4px',
+                                fontWeight:'bold',
+                                color:
+                                    h.operacao==='COMPRA'
+                                    ?'#15803d'
+                                    :h.operacao==='EXCLUSAO'
+                                    ?'#dc2626'
+                                    :h.operacao==='ALTERACAO'
+                                    ?'#2563eb'
+                                    :'#64748b'
+                            }}>
+                                {operacoes[h.operacao]||
+                                 h.operacao}
+                            </div>
 
-                                <input
-                                    type="checkbox"
-                                    aria-label={`Marcar ${x.descricao} como comprado`}
-                                    checked={!!x.comprado}
-                                    disabled={busy||editando===x.id}
-                                    style={{
-                                        width:'24px',
-                                        height:'24px',
-                                        minWidth:'24px',
-                                        flex:'0 0 24px',
-                                        margin:0,
-                                        cursor:'pointer'
-                                    }}
-                                    onClick={e=>{
-                                        e.stopPropagation();
-                                    }}
-                                    onChange={e=>{
-
-                                        marcarProduto(
-                                            x.id,
-                                            e.target.checked
-                                        );
-
-                                    }}
-                                />
-
-                                {/* Descrição sem função de marcação */}
-
-                                <span style={{
-                                    cursor:'default',
-                                    minWidth:0,
-                                    overflowWrap:'anywhere'
-                                }}>
-
-                                    <b>{x.descricao}</b>
-
-                                    <small>
-                                        {x.quantidade} {x.unidade}
-                                        {' · '}{tipos[x.tipo]}
-                                        {x.manual?' · Extra':''}
-                                    </small>
-
-                                </span>
-
+                            <div style={{fontSize:'12px'}}>
+                                Usuário: {nomeUsuario(h.usuario)}
                             </div>
 
                             <div style={{
-                                display:'flex',
-                                gap:'6px',
-                                flexShrink:0
+                                fontSize:'11px',
+                                color:'#64748b'
                             }}>
-
-                                <button
-                                    type="button"
-                                    disabled={busy}
-                                    aria-label={`Alterar ${x.descricao}`}
-                                    style={{
-                                        background:'#2563eb',
-                                        color:'#fff',
-                                        padding:'8px 10px'
-                                    }}
-                                    onClick={()=>abrirAlteracao(x)}
-                                >
-                                    Alterar
-                                </button>
-
-                                <button
-                                    type="button"
-                                    className="delete"
-                                    disabled={busy}
-                                    aria-label={`Excluir ${x.descricao}`}
-                                    onClick={()=>{
-
-                                        if(confirm(
-                                            `Excluir ${x.descricao}?`
-                                        )){
-
-                                            run(async()=>{
-
-                                                await write(
-                                                    db.from('produtos')
-                                                    .delete()
-                                                    .eq('id',x.id)
-                                                );
-
-                                                if(editando===x.id)
-                                                    cancelarAlteracao();
-
-                                            });
-                                        }
-
-                                    }}
-                                >
-                                    Excluir
-                                </button>
-
+                                {dataHora(h.data_hora)}
                             </div>
 
-                        </article>
+                            {h.operacao==='ALTERACAO'&&(
 
-                        {editando===x.id&&(
+                                <div style={{
+                                    fontSize:'12px',
+                                    marginTop:'8px',
+                                    paddingTop:'6px',
+                                    borderTop:'1px solid #cbd5e1'
+                                }}>
 
-                            <form
-                                onSubmit={salvarAlteracao}
-                                style={{
-                                    border:'2px solid #2563eb',
-                                    borderRadius:'10px',
-                                    padding:'14px',
-                                    margin:'6px 0 12px'
+                                    {[
+                                        ['descricao','Descrição'],
+                                        ['quantidade','Quantidade'],
+                                        ['unidade','Unidade'],
+                                        ['tipo','Categoria']
+                                    ].map(([campo,titulo])=>{
+
+                                        const antes=
+                                            h.dados_anteriores?.[campo];
+
+                                        const depois=
+                                            h.dados_novos?.[campo];
+
+                                        if(antes===depois)
+                                            return null;
+
+                                        return (
+                                            <div key={campo}>
+                                                <b>{titulo}: </b>
+                                                {campo==='tipo'
+                                                    ?tipos[antes]||antes
+                                                    :String(antes??'')}
+                                                {' → '}
+                                                {campo==='tipo'
+                                                    ?tipos[depois]||depois
+                                                    :String(depois??'')}
+                                            </div>
+                                        );
+                                    })}
+
+                                </div>
+
+                            )}
+
+                        </div>
+
+                    ))}
+
+                    {!carregandoHist&&!historico.length&&
+                        <p>Nenhuma movimentação encontrada.</p>
+                    }
+
+                    <div className="actions">
+
+                        <button
+                            className="secondary"
+                            disabled={
+                                paginaHist===0||
+                                carregandoHist
+                            }
+                            onClick={()=>PaginaHist(p=>p-1)}
+                        >
+                            Anterior
+                        </button>
+
+                        <span style={{fontSize:'12px'}}>
+                            Página {paginaHist+1} de {
+                                Math.max(
+                                    1,
+                                    Math.ceil(
+                                        totalHist/tamanhoPagina
+                                    )
+                                )
+                            }
+                        </span>
+
+                        <button
+                            className="secondary"
+                            disabled={
+                                (paginaHist+1)*tamanhoPagina
+                                >=totalHist||
+                                carregandoHist
+                            }
+                            onClick={()=>PaginaHist(p=>p+1)}
+                        >
+                            Próxima
+                        </button>
+
+                    </div>
+
+                </section>
+
+            ):(
+
+                <>
+
+                    {novo&&(
+
+                        <form onSubmit={e=>{
+
+                            e.preventDefault();
+
+                            run(async()=>{
+
+                                await write(
+                                    db.from('produtos')
+                                    .insert({
+                                        ...validar(form),
+                                        manual:true
+                                    })
+                                );
+
+                                F(vazio);
+                                N(false);
+                                T('');
+                                St('pendente');
+                                B('');
+
+                            });
+
+                        }}>
+
+                            <CamposProduto
+                                form={form}
+                                setForm={F}
+                                focus
+                            />
+
+                            <button disabled={busy}>
+                                Salvar
+                            </button>
+
+                            <button
+                                type="button"
+                                className="secondary"
+                                onClick={()=>N(false)}
+                            >
+                                Cancelar
+                            </button>
+
+                        </form>
+
+                    )}
+
+                    <input
+                        aria-label="Pesquisar"
+                        placeholder="Pesquisar produto…"
+                        value={busca}
+                        onChange={e=>{
+                            cancelarAlteracao();
+                            B(e.target.value);
+                        }}
+                    />
+
+                    <nav>
+
+                        {[['','Todos'],...Object.entries(tipos)]
+                        .map(([k,v])=>
+
+                            <button
+                                key={k}
+                                className={
+                                    tipo===k?'':'secondary'
+                                }
+                                onClick={()=>{
+                                    cancelarAlteracao();
+                                    T(k);
                                 }}
                             >
-
-                                <h3>Alterar produto</h3>
-
-                                {erro&&
-                                    <p role="alert">{erro}</p>
-                                }
-
-                                <label>
-                                    Descrição
-
-                                    <input
-                                        autoFocus
-                                        required
-                                        value={editForm.descricao}
-                                        onChange={e=>EditForm({
-                                            ...editForm,
-                                            descricao:e.target.value
-                                        })}
-                                    />
-
-                                </label>
-
-                                <div className="actions">
-
-                                    <label>
-                                        Quantidade
-
-                                        <input
-                                            required
-                                            inputMode="decimal"
-                                            value={editForm.quantidade}
-                                            onChange={e=>EditForm({
-                                                ...editForm,
-                                                quantidade:e.target.value
-                                            })}
-                                        />
-
-                                    </label>
-
-                                    <label>
-                                        Unidade
-
-                                        <input
-                                            required
-                                            value={editForm.unidade}
-                                            onChange={e=>EditForm({
-                                                ...editForm,
-                                                unidade:e.target.value
-                                            })}
-                                        />
-
-                                    </label>
-
-                                    <label>
-                                        Tipo
-
-                                        <select
-                                            value={editForm.tipo}
-                                            onChange={e=>EditForm({
-                                                ...editForm,
-                                                tipo:e.target.value
-                                            })}
-                                        >
-
-                                            {Object.entries(tipos)
-                                            .map(([k,v])=>
-
-                                                <option
-                                                    key={k}
-                                                    value={k}
-                                                >
-                                                    {v}
-                                                </option>
-
-                                            )}
-
-                                        </select>
-
-                                    </label>
-
-                                </div>
-
-                                <div className="actions">
-
-                                    <button disabled={busy}>
-                                        Salvar alteração
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        className="secondary"
-                                        disabled={busy}
-                                        onClick={cancelarAlteracao}
-                                    >
-                                        Cancelar
-                                    </button>
-
-                                </div>
-
-                            </form>
+                                {v}
+                            </button>
 
                         )}
 
-                    </React.Fragment>
+                    </nav>
 
-                ))}
+                    <nav>
 
-                {!vis.length&&
-                    <p>Nenhum produto nesta visualização.</p>
-                }
+                        {[
+                            ['pendente','Pendentes'],
+                            ['comprado','Comprados'],
+                            ['todos','Todos']
+                        ].map(([k,v])=>
 
-            </section>
+                            <button
+                                key={k}
+                                className={
+                                    status===k?'':'secondary'
+                                }
+                                onClick={()=>{
+                                    cancelarAlteracao();
+                                    St(k);
+                                }}
+                            >
+                                {v}
+                            </button>
+
+                        )}
+
+                    </nav>
+
+                    <section>
+
+                        {vis.map(x=>(
+
+                            <React.Fragment key={x.id}>
+
+                                <article
+                                    className={`${x.tipo} ${x.comprado?'done':''}`}
+                                    style={{
+                                        display:'block'
+                                    }}
+                                >
+
+                                    <div style={{
+                                        display:'flex',
+                                        alignItems:'center',
+                                        gap:'8px'
+                                    }}>
+
+                                        <div
+                                            className="product"
+                                            style={{
+                                                display:'flex',
+                                                alignItems:'center',
+                                                gap:'10px',
+                                                flex:'1',
+                                                minWidth:0,
+                                                cursor:'default'
+                                            }}
+                                        >
+
+                                            <input
+                                                type="checkbox"
+                                                aria-label={`Marcar ${x.descricao} como comprado`}
+                                                checked={!!x.comprado}
+                                                disabled={
+                                                    busy||
+                                                    editando===x.id
+                                                }
+                                                style={{
+                                                    width:'24px',
+                                                    height:'24px',
+                                                    minWidth:'24px',
+                                                    flex:'0 0 24px',
+                                                    margin:0,
+                                                    cursor:'pointer'
+                                                }}
+                                                onClick={e=>
+                                                    e.stopPropagation()
+                                                }
+                                                onChange={e=>
+                                                    marcarProduto(
+                                                        x.id,
+                                                        e.target.checked
+                                                    )
+                                                }
+                                            />
+
+                                            <span style={{
+                                                cursor:'default',
+                                                minWidth:0,
+                                                overflowWrap:'anywhere'
+                                            }}>
+
+                                                <b>{x.descricao}</b>
+
+                                                <small>
+                                                    {x.quantidade}
+                                                    {' '}{x.unidade}
+                                                    {' · '}{tipos[x.tipo]}
+                                                    {x.manual
+                                                        ?' · Extra'
+                                                        :''
+                                                    }
+                                                </small>
+
+                                            </span>
+
+                                        </div>
+
+                                        <div style={{
+                                            display:'flex',
+                                            gap:'6px',
+                                            flexShrink:0
+                                        }}>
+
+                                            <button
+                                                type="button"
+                                                disabled={busy}
+                                                style={{
+                                                    background:'#2563eb',
+                                                    color:'#fff',
+                                                    padding:'8px 10px'
+                                                }}
+                                                onClick={()=>
+                                                    abrirAlteracao(x)
+                                                }
+                                            >
+                                                Alterar
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                className="delete"
+                                                disabled={busy}
+                                                onClick={()=>{
+
+                                                    if(confirm(
+                                                        `Excluir ${x.descricao}?`
+                                                    )){
+
+                                                        run(async()=>{
+
+                                                            await write(
+                                                                db.from('produtos')
+                                                                .delete()
+                                                                .eq('id',x.id)
+                                                            );
+
+                                                            if(editando===x.id)
+                                                                cancelarAlteracao();
+
+                                                        });
+                                                    }
+
+                                                }}
+                                            >
+                                                Excluir
+                                            </button>
+
+                                        </div>
+
+                                    </div>
+
+                                    <div style={{
+                                        marginTop:'8px',
+                                        paddingTop:'6px',
+                                        borderTop:'1px solid #cbd5e1',
+                                        paddingLeft:'34px',
+                                        textDecoration:'none'
+                                    }}>
+
+                                        <Responsavel
+                                            titulo="Solicitado"
+                                            usuario={x.solicitado_por}
+                                            data={x.solicitado_em}
+                                        />
+
+                                        {x.alterado_por&&(
+
+                                            <Responsavel
+                                                titulo="Alterado"
+                                                usuario={x.alterado_por}
+                                                data={x.alterado_em}
+                                                cor="#2563eb"
+                                            />
+
+                                        )}
+
+                                        {x.comprado&&(
+
+                                            <Responsavel
+                                                titulo="Comprado"
+                                                usuario={x.comprado_por}
+                                                data={x.comprado_em}
+                                                cor="#15803d"
+                                            />
+
+                                        )}
+
+                                    </div>
+
+                                </article>
+
+                                {editando===x.id&&(
+
+                                    <form
+                                        onSubmit={salvarAlteracao}
+                                        style={{
+                                            border:'2px solid #2563eb',
+                                            borderRadius:'10px',
+                                            padding:'14px',
+                                            margin:'6px 0 12px'
+                                        }}
+                                    >
+
+                                        <h3>Alterar produto</h3>
+
+                                        {erro&&
+                                            <p role="alert">{erro}</p>
+                                        }
+
+                                        <CamposProduto
+                                            form={editForm}
+                                            setForm={EditForm}
+                                            focus
+                                        />
+
+                                        <div className="actions">
+
+                                            <button disabled={busy}>
+                                                Salvar alteração
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                className="secondary"
+                                                disabled={busy}
+                                                onClick={cancelarAlteracao}
+                                            >
+                                                Cancelar
+                                            </button>
+
+                                        </div>
+
+                                    </form>
+
+                                )}
+
+                            </React.Fragment>
+
+                        ))}
+
+                        {!vis.length&&
+                            <p>Nenhum produto nesta visualização.</p>
+                        }
+
+                    </section>
+
+                </>
+
+            )}
 
         </main>
     );
