@@ -33,9 +33,7 @@ const norm=s=>String(s??'')
 
 function nomeUsuario(email){
     if(!email)return 'Não registrado';
-
     const nome=email.split('@')[0];
-
     return nome.charAt(0).toUpperCase()+nome.slice(1);
 }
 
@@ -156,6 +154,53 @@ function Responsavel({titulo,usuario,data,cor}){
     );
 }
 
+function FormularioInclusao({
+    form,setForm,salvar,cancelar,busy,erro
+}){
+
+    return (
+
+        <form
+            onSubmit={salvar}
+            style={{
+                border:'2px solid #15803d',
+                borderRadius:'10px',
+                padding:'14px',
+                margin:'8px 0 12px'
+            }}
+        >
+
+            <h3>Incluir produto</h3>
+
+            {erro&&<p role="alert">{erro}</p>}
+
+            <CamposProduto
+                form={form}
+                setForm={setForm}
+                focus
+            />
+
+            <div className="actions">
+
+                <button disabled={busy}>
+                    Salvar produto
+                </button>
+
+                <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onClick={cancelar}
+                >
+                    Cancelar
+                </button>
+
+            </div>
+
+        </form>
+    );
+}
+
 function App(){
 
     const [session,S]=useState(null);
@@ -170,6 +215,9 @@ function App(){
     const [novo,N]=useState(false);
     const [form,F]=useState(vazio);
     const [busy,U]=useState(false);
+
+    const [incluirAbaixo,IncluirAbaixo]=useState(null);
+    const [destacado,Destacado]=useState(null);
 
     const [editando,Editando]=useState(null);
     const [editForm,EditForm]=useState(vazio);
@@ -246,6 +294,10 @@ function App(){
             ++seq.current;
             ++seqHist.current;
             I([]);
+            N(false);
+            F(vazio);
+            IncluirAbaixo(null);
+            Destacado(null);
             Editando(null);
             EditForm(vazio);
             Historico([]);
@@ -253,6 +305,29 @@ function App(){
         };
 
     },[session?.user.id]);
+
+    useEffect(()=>{
+
+        if(!destacado)return;
+
+        const elemento=document.getElementById(
+            `produto-${destacado}`
+        );
+
+        if(!elemento)return;
+
+        elemento.scrollIntoView({
+            behavior:'smooth',
+            block:'center'
+        });
+
+        const timer=setTimeout(()=>{
+            Destacado(null);
+        },4000);
+
+        return()=>clearTimeout(timer);
+
+    },[destacado,items]);
 
     async function run(fn){
 
@@ -277,9 +352,73 @@ function App(){
         await load();
     }
 
-    function abrirAlteracao(x){
+    function cancelarInclusao(){
 
         N(false);
+        IncluirAbaixo(null);
+        F(vazio);
+    }
+
+    function cancelarAlteracao(){
+
+        Editando(null);
+        EditForm(vazio);
+    }
+
+    function abrirInclusao(x=null){
+
+        cancelarAlteracao();
+        cancelarInclusao();
+        HistoricoAberto(false);
+        Err('');
+
+        F({
+            ...vazio,
+            tipo:x?.tipo||tipo||'F'
+        });
+
+        if(x){
+            IncluirAbaixo(x.id);
+        }else{
+            N(true);
+        }
+    }
+
+    async function salvarInclusao(e){
+
+        e.preventDefault();
+
+        await run(async()=>{
+
+            const dados=validar(form);
+
+            const {data,error}=await db
+                .from('produtos')
+                .insert({
+                    ...dados,
+                    manual:true
+                })
+                .select('id')
+                .single();
+
+            if(error)throw error;
+
+            cancelarInclusao();
+
+            T('');
+            St('pendente');
+            B('');
+
+            await load();
+
+            Destacado(data.id);
+
+        });
+    }
+
+    function abrirAlteracao(x){
+
+        cancelarInclusao();
         Err('');
 
         EditForm({
@@ -290,12 +429,6 @@ function App(){
         });
 
         Editando(x.id);
-    }
-
-    function cancelarAlteracao(){
-
-        Editando(null);
-        EditForm(vazio);
     }
 
     async function salvarAlteracao(e){
@@ -470,6 +603,9 @@ function App(){
                 );
 
                 cancelarAlteracao();
+                cancelarInclusao();
+                Destacado(null);
+                HistoricoAberto(false);
             }
 
         });
@@ -628,11 +764,10 @@ function App(){
                 <button
                     disabled={busy}
                     onClick={()=>{
-
-                        cancelarAlteracao();
-                        HistoricoAberto(false);
-                        N(!novo);
-
+                        if(novo)
+                            cancelarInclusao();
+                        else
+                            abrirInclusao();
                     }}
                 >
                     + Incluir produto
@@ -648,7 +783,7 @@ function App(){
                     onClick={()=>{
 
                         cancelarAlteracao();
-                        N(false);
+                        cancelarInclusao();
                         PaginaHist(0);
                         HistoricoAberto(!historicoAberto);
 
@@ -732,9 +867,7 @@ function App(){
                             }}
                         >
 
-                            <strong>
-                                {h.descricao}
-                            </strong>
+                            <strong>{h.descricao}</strong>
 
                             <div style={{
                                 fontSize:'13px',
@@ -861,49 +994,14 @@ function App(){
 
                     {novo&&(
 
-                        <form onSubmit={e=>{
-
-                            e.preventDefault();
-
-                            run(async()=>{
-
-                                await write(
-                                    db.from('produtos')
-                                    .insert({
-                                        ...validar(form),
-                                        manual:true
-                                    })
-                                );
-
-                                F(vazio);
-                                N(false);
-                                T('');
-                                St('pendente');
-                                B('');
-
-                            });
-
-                        }}>
-
-                            <CamposProduto
-                                form={form}
-                                setForm={F}
-                                focus
-                            />
-
-                            <button disabled={busy}>
-                                Salvar
-                            </button>
-
-                            <button
-                                type="button"
-                                className="secondary"
-                                onClick={()=>N(false)}
-                            >
-                                Cancelar
-                            </button>
-
-                        </form>
+                        <FormularioInclusao
+                            form={form}
+                            setForm={F}
+                            salvar={salvarInclusao}
+                            cancelar={cancelarInclusao}
+                            busy={busy}
+                            erro={erro}
+                        />
 
                     )}
 
@@ -913,6 +1011,7 @@ function App(){
                         value={busca}
                         onChange={e=>{
                             cancelarAlteracao();
+                            cancelarInclusao();
                             B(e.target.value);
                         }}
                     />
@@ -929,6 +1028,7 @@ function App(){
                                 }
                                 onClick={()=>{
                                     cancelarAlteracao();
+                                    cancelarInclusao();
                                     T(k);
                                 }}
                             >
@@ -954,6 +1054,7 @@ function App(){
                                 }
                                 onClick={()=>{
                                     cancelarAlteracao();
+                                    cancelarInclusao();
                                     St(k);
                                 }}
                             >
@@ -971,16 +1072,25 @@ function App(){
                             <React.Fragment key={x.id}>
 
                                 <article
+                                    id={`produto-${x.id}`}
                                     className={`${x.tipo} ${x.comprado?'done':''}`}
                                     style={{
-                                        display:'block'
+                                        display:'block',
+                                        outline:destacado===x.id
+                                            ?'3px solid #16a34a'
+                                            :undefined,
+                                        background:destacado===x.id
+                                            ?'#dcfce7'
+                                            :undefined,
+                                        transition:'background 0.3s'
                                     }}
                                 >
 
                                     <div style={{
                                         display:'flex',
                                         alignItems:'center',
-                                        gap:'8px'
+                                        gap:'6px',
+                                        flexWrap:'wrap'
                                     }}>
 
                                         <div
@@ -988,8 +1098,8 @@ function App(){
                                             style={{
                                                 display:'flex',
                                                 alignItems:'center',
-                                                gap:'10px',
-                                                flex:'1',
+                                                gap:'8px',
+                                                flex:'1 1 100px',
                                                 minWidth:0,
                                                 cursor:'default'
                                             }}
@@ -1001,7 +1111,8 @@ function App(){
                                                 checked={!!x.comprado}
                                                 disabled={
                                                     busy||
-                                                    editando===x.id
+                                                    editando===x.id||
+                                                    incluirAbaixo===x.id
                                                 }
                                                 style={{
                                                     width:'24px',
@@ -1046,17 +1157,44 @@ function App(){
 
                                         <div style={{
                                             display:'flex',
-                                            gap:'6px',
-                                            flexShrink:0
+                                            gap:'5px',
+                                            flexShrink:0,
+                                            marginLeft:'auto'
                                         }}>
 
                                             <button
                                                 type="button"
                                                 disabled={busy}
+                                                title="Incluir produto"
+                                                aria-label={`Incluir produto abaixo de ${x.descricao}`}
+                                                style={{
+                                                    background:'#15803d',
+                                                    color:'#fff',
+                                                    padding:'6px 10px',
+                                                    fontSize:'20px',
+                                                    lineHeight:'1',
+                                                    minWidth:'34px'
+                                                }}
+                                                onClick={()=>{
+
+                                                    if(incluirAbaixo===x.id)
+                                                        cancelarInclusao();
+                                                    else
+                                                        abrirInclusao(x);
+
+                                                }}
+                                            >
+                                                +
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                disabled={busy}
+                                                aria-label={`Alterar ${x.descricao}`}
                                                 style={{
                                                     background:'#2563eb',
                                                     color:'#fff',
-                                                    padding:'8px 10px'
+                                                    padding:'8px'
                                                 }}
                                                 onClick={()=>
                                                     abrirAlteracao(x)
@@ -1069,6 +1207,10 @@ function App(){
                                                 type="button"
                                                 className="delete"
                                                 disabled={busy}
+                                                aria-label={`Excluir ${x.descricao}`}
+                                                style={{
+                                                    padding:'8px'
+                                                }}
                                                 onClick={()=>{
 
                                                     if(confirm(
@@ -1086,6 +1228,9 @@ function App(){
                                                             if(editando===x.id)
                                                                 cancelarAlteracao();
 
+                                                            if(incluirAbaixo===x.id)
+                                                                cancelarInclusao();
+
                                                         });
                                                     }
 
@@ -1102,7 +1247,7 @@ function App(){
                                         marginTop:'8px',
                                         paddingTop:'6px',
                                         borderTop:'1px solid #cbd5e1',
-                                        paddingLeft:'34px',
+                                        paddingLeft:'32px',
                                         textDecoration:'none'
                                     }}>
 
@@ -1134,9 +1279,35 @@ function App(){
 
                                         )}
 
+                                        {destacado===x.id&&(
+
+                                            <div style={{
+                                                color:'#15803d',
+                                                fontSize:'12px',
+                                                fontWeight:'bold',
+                                                marginTop:'4px'
+                                            }}>
+                                                ✓ Produto incluído com sucesso
+                                            </div>
+
+                                        )}
+
                                     </div>
 
                                 </article>
+
+                                {incluirAbaixo===x.id&&(
+
+                                    <FormularioInclusao
+                                        form={form}
+                                        setForm={F}
+                                        salvar={salvarInclusao}
+                                        cancelar={cancelarInclusao}
+                                        busy={busy}
+                                        erro={erro}
+                                    />
+
+                                )}
 
                                 {editando===x.id&&(
 
