@@ -1356,10 +1356,6 @@ function App(){
                                                     {x.quantidade}
                                                     {' '}{x.unidade}
                                                     {' · '}{tipos[x.tipo]}
-                                                    {x.manual
-                                                        ?' · Extra'
-                                                        :''
-                                                    }
                                                 </small>
 
                                             </span>
