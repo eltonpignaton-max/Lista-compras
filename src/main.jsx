@@ -27,9 +27,9 @@ const vazio={
 };
 
 const norm=s=>String(s??'')
-.normalize('NFD')
-.replace(/[\u0300-\u036f]/g,'')
-.trim().toLowerCase();
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g,'')
+    .trim().toLowerCase();
 
 function nomeUsuario(email){
     if(!email)return 'Não registrado';
@@ -63,8 +63,8 @@ function validar(x){
         descricao:String(x.descricao??'').trim()
     };
 
-    if(!Number.isFinite(q)||q<=0||!p.unidade||
-       !tipos[p.tipo]||!p.descricao)
+    if(!Number.isFinite(q)||q<=0||
+       !p.unidade||!tipos[p.tipo]||!p.descricao)
         throw Error('Quantidade, unidade, tipo ou descrição inválidos');
 
     return p;
@@ -146,9 +146,11 @@ function Responsavel({titulo,usuario,data,cor}){
             overflowWrap:'anywhere'
         }}>
             <strong>{titulo}: </strong>
+
             <span title={usuario||''}>
                 {nomeUsuario(usuario)}
             </span>
+
             {data&&` — ${dataHora(data)}`}
         </div>
     );
@@ -246,7 +248,6 @@ function FormularioPesquisa({
             <input
                 autoFocus
                 type="search"
-                aria-label="Pesquisar em toda a lista"
                 placeholder="Digite o nome do produto..."
                 value={termo}
                 onChange={e=>setTermo(e.target.value)}
@@ -260,7 +261,6 @@ function FormularioPesquisa({
 
                         e.preventDefault();
                         selecionar(encontrados[0]);
-
                     }
 
                 }}
@@ -323,6 +323,10 @@ function FormularioPesquisa({
 
                         </div>
 
+                        <div style={{fontSize:'11px'}}>
+                            Solicitado: {nomeUsuario(x.solicitado_por)}
+                        </div>
+
                     </button>
 
                 ))}
@@ -353,6 +357,7 @@ function App(){
     const [email,E]=useState('');
     const [senha,P]=useState('');
     const [erro,Err]=useState('');
+    const [mensagem,Mensagem]=useState('');
     const [items,I]=useState([]);
     const [tipo,T]=useState('');
     const [status,St]=useState('pendente');
@@ -388,17 +393,33 @@ function App(){
     async function load(){
 
         const n=++seq.current;
+        const todos=[];
+        const lote=500;
 
-        const {data,error}=await db
-            .from('produtos')
-            .select('*')
-            .order('descricao')
-            .limit(10000);
+        for(let inicio=0;;inicio+=lote){
 
-        if(n!==seq.current)return;
+            const {data,error}=await db
+                .from('produtos')
+                .select('*')
+                .order('descricao')
+                .order('id')
+                .range(inicio,inicio+lote-1);
 
-        if(error)Err(error.message);
-        else I(data||[]);
+            if(n!==seq.current)return;
+
+            if(error){
+                Err(error.message);
+                return;
+            }
+
+            todos.push(...(data||[]));
+
+            if(!data||data.length<lote)
+                break;
+        }
+
+        if(n===seq.current)
+            I(todos);
     }
 
     useEffect(()=>{
@@ -442,6 +463,7 @@ function App(){
             db.removeChannel(c);
             ++seq.current;
             ++seqHist.current;
+
             I([]);
             N(false);
             F(vazio);
@@ -454,6 +476,7 @@ function App(){
             EditForm(vazio);
             Historico([]);
             HistoricoAberto(false);
+            Mensagem('');
         };
 
     },[session?.user.id]);
@@ -495,10 +518,23 @@ function App(){
 
     },[destacado,produtoDestacadoExiste,motivoDestaque]);
 
+    useEffect(()=>{
+
+        if(!mensagem)return;
+
+        const timer=setTimeout(()=>{
+            Mensagem('');
+        },8000);
+
+        return()=>clearTimeout(timer);
+
+    },[mensagem]);
+
     async function run(fn){
 
         U(true);
         Err('');
+        Mensagem('');
 
         try{
             await fn();
@@ -554,10 +590,8 @@ function App(){
         Err('');
 
         if(!jaAberta){
-
             PesquisaAbaixo(x.id);
             TermoPesquisa('');
-
         }
     }
 
@@ -603,7 +637,8 @@ function App(){
                 .from('produtos')
                 .insert({
                     ...dados,
-                    manual:true
+                    manual:true,
+                    comprado:false
                 })
                 .select('id')
                 .single();
@@ -741,6 +776,8 @@ function App(){
         session?.user.id
     ]);
 
+    // IMPORTAÇÃO SEM APAGAR A LISTA ATUAL
+
     async function importar(f){
 
         if(!f)return;
@@ -799,27 +836,98 @@ function App(){
 
             if(data.length>1000)
                 throw Error(
-                    'Limite inicial: 1000 produtos por importação'
+                    'Limite de 1000 produtos por importação'
                 );
 
-            if(confirm(
-                `Substituir toda a lista atual por ${data.length} produtos? Esta ação apaga a lista anterior.`
-            )){
+            const confirmar=confirm(
+                `Acrescentar ${data.length} produtos à lista atual?\n\n`+
+                `Nenhum produto existente será apagado.\n\n`+
+                `Produtos repetidos serão incluídos separadamente.\n\n`+
+                `Solicitante: ${nomeUsuario(session.user.email)}`
+            );
 
-                await write(
-                    db.rpc('substituir_lista',{itens:data})
-                );
+            if(!confirmar)return;
 
-                fecharFormularios();
-                Destacado(null);
-                MotivoDestaque('');
-                HistoricoAberto(false);
-            }
+            const {error}=await db.rpc(
+                'acrescentar_lista',
+                {itens:data}
+            );
+
+            if(error)throw error;
+
+            fecharFormularios();
+            Destacado(null);
+            MotivoDestaque('');
+            HistoricoAberto(false);
+
+            T('');
+            St('pendente');
+            B('');
+
+            await load();
+
+            Mensagem(
+                `${data.length} produtos acrescentados com sucesso.`
+            );
 
         });
 
         if(file.current)
             file.current.value='';
+    }
+
+    // EXCLUIR SOMENTE PRODUTOS COMPRADOS
+
+    async function limparComprados(){
+
+        const quantidade=items.filter(
+            x=>x.comprado
+        ).length;
+
+        if(!quantidade){
+
+            alert('Não existem produtos comprados para limpar.');
+            return;
+        }
+
+        const confirmar=confirm(
+            `ATENÇÃO!\n\n`+
+            `Excluir todos os produtos comprados?\n\n`+
+            `Comprados na lista atual: ${quantidade}\n`+
+            `Pendentes na lista atual: ${items.length-quantidade}\n\n`+
+            `Somente os produtos que estiverem comprados no momento da limpeza serão excluídos.\n\n`+
+            `Os produtos pendentes e o histórico serão preservados.`
+        );
+
+        if(!confirmar)return;
+
+        await run(async()=>{
+
+            const {data,error}=await db.rpc(
+                'limpar_comprados'
+            );
+
+            if(error)throw error;
+
+            fecharFormularios();
+
+            Destacado(null);
+            MotivoDestaque('');
+
+            HistoricoAberto(false);
+
+            T('');
+            St('pendente');
+            B('');
+
+            await load();
+
+            Mensagem(
+                `${data} produto(s) comprado(s) removido(s). `+
+                `Os pendentes foram preservados.`
+            );
+
+        });
     }
 
     if(!db)
@@ -895,7 +1003,7 @@ function App(){
         (!tipo||x.tipo===tipo)&&
         (
             status==='todos'||
-            x.comprado===(status==='comprado')
+            !!x.comprado===(status==='comprado')
         )&&
         norm(x.descricao).includes(norm(busca))
     );
@@ -914,6 +1022,7 @@ function App(){
 
                 <button
                     className="secondary"
+                    disabled={busy}
                     onClick={()=>db.auth.signOut()}
                 >
                     Sair
@@ -955,63 +1064,42 @@ function App(){
                 value={feitos}
             />
 
-            <div className="actions"
-                 style={{flexWrap:'wrap'}}>
-
-                <button
-                    disabled={busy}
-                    onClick={()=>file.current.click()}
-                >
-                    Importar Excel
-                </button>
-
-                <input
-                    hidden
-                    ref={file}
-                    type="file"
-                    accept=".xlsx,.xls"
-                    onChange={e=>importar(e.target.files[0])}
-                />
-
-                <button
-                    disabled={busy}
-                    onClick={()=>{
-                        if(novo)
-                            cancelarInclusao();
-                        else
-                            abrirInclusao();
-                    }}
-                >
-                    + Incluir produto
-                </button>
-
-                <button
-                    type="button"
-                    disabled={busy}
-                    style={{
-                        background:'#475569',
-                        color:'#fff'
-                    }}
-                    onClick={()=>{
-
-                        fecharFormularios();
-                        PaginaHist(0);
-                        HistoricoAberto(!historicoAberto);
-
-                    }}
-                >
-                    {historicoAberto
-                        ?'Voltar à lista'
-                        :'Histórico'}
-                </button>
-
-            </div>
-
             {erro&&<p role="alert">{erro}</p>}
+
+            {mensagem&&(
+
+                <div
+                    role="status"
+                    style={{
+                        background:'#dcfce7',
+                        color:'#166534',
+                        border:'1px solid #86efac',
+                        borderRadius:'8px',
+                        padding:'12px',
+                        margin:'10px 0',
+                        fontWeight:'bold'
+                    }}
+                >
+                    {mensagem}
+                </div>
+
+            )}
 
             {historicoAberto?(
 
                 <section>
+
+                    <div className="actions">
+
+                        <button
+                            type="button"
+                            className="secondary"
+                            onClick={()=>HistoricoAberto(false)}
+                        >
+                            Voltar à lista
+                        </button>
+
+                    </div>
 
                     <h2>Histórico de movimentações</h2>
 
@@ -1202,19 +1290,6 @@ function App(){
             ):(
 
                 <>
-
-                    {novo&&(
-
-                        <FormularioInclusao
-                            form={form}
-                            setForm={F}
-                            salvar={salvarInclusao}
-                            cancelar={cancelarInclusao}
-                            busy={busy}
-                            erro={erro}
-                        />
-
-                    )}
 
                     <input
                         aria-label="Pesquisar"
@@ -1612,6 +1687,146 @@ function App(){
                 </>
 
             )}
+
+            {/* OPERAÇÕES GERAIS NO FINAL DA PÁGINA */}
+
+            <footer style={{
+                marginTop:'24px',
+                padding:'16px 0',
+                borderTop:'2px solid #cbd5e1'
+            }}>
+
+                <h3 style={{
+                    margin:'0 0 12px',
+                    color:'#475569'
+                }}>
+                    Operações gerais
+                </h3>
+
+                <input
+                    hidden
+                    ref={file}
+                    type="file"
+                    accept=".xlsx,.xls"
+                    onChange={e=>importar(e.target.files[0])}
+                />
+
+                <div style={{
+                    display:'grid',
+                    gridTemplateColumns:'repeat(2,minmax(0,1fr))',
+                    gap:'10px'
+                }}>
+
+                    <button
+                        type="button"
+                        disabled={busy}
+                        style={{
+                            background:'#2563eb',
+                            color:'#fff',
+                            padding:'12px'
+                        }}
+                        onClick={()=>file.current.click()}
+                    >
+                        Importar Excel
+                    </button>
+
+                    <button
+                        type="button"
+                        disabled={busy}
+                        style={{
+                            background:'#15803d',
+                            color:'#fff',
+                            padding:'12px'
+                        }}
+                        onClick={()=>{
+
+                            if(novo)
+                                cancelarInclusao();
+                            else
+                                abrirInclusao();
+
+                        }}
+                    >
+                        + Incluir produto
+                    </button>
+
+                    <button
+                        type="button"
+                        disabled={busy}
+                        style={{
+                            background:'#475569',
+                            color:'#fff',
+                            padding:'12px'
+                        }}
+                        onClick={()=>{
+
+                            fecharFormularios();
+                            PaginaHist(0);
+                            HistoricoAberto(!historicoAberto);
+
+                            window.scrollTo({
+                                top:0,
+                                behavior:'smooth'
+                            });
+
+                        }}
+                    >
+                        {historicoAberto
+                            ?'Voltar à lista'
+                            :'Histórico'}
+                    </button>
+
+                    <button
+                        type="button"
+                        disabled={busy||feitos===0}
+                        style={{
+                            background:'#dc2626',
+                            color:'#fff',
+                            padding:'12px',
+                            opacity:feitos===0?0.5:1
+                        }}
+                        onClick={limparComprados}
+                    >
+                        Limpar comprados ({feitos})
+                    </button>
+
+                </div>
+
+                {novo&&(
+
+                    <FormularioInclusao
+                        form={form}
+                        setForm={F}
+                        salvar={salvarInclusao}
+                        cancelar={cancelarInclusao}
+                        busy={busy}
+                        erro={erro}
+                    />
+
+                )}
+
+                {mensagem&&(
+
+                    <p
+                        role="status"
+                        style={{
+                            color:'#15803d',
+                            fontWeight:'bold',
+                            fontSize:'13px'
+                        }}
+                    >
+                        {mensagem}
+                    </p>
+
+                )}
+
+                {erro&&(
+                    <p role="alert" style={{color:'#dc2626'}}>
+                        {erro}
+                    </p>
+                )}
+
+            </footer>
 
         </main>
     );
