@@ -1184,72 +1184,76 @@ function App(){
     }
 
     // LIMPEZA SOMENTE DOS PRODUTOS COMPRADOS
-
+   
     async function limparComprados(){
-
+    
         const quantidade=items.filter(
             x=>x.comprado
         ).length;
-
+    
         if(!quantidade){
-
+    
             alert(
                 'Não existem produtos comprados para limpar.'
             );
-
+    
             return;
         }
-
+    
         const confirmar=confirm(
-
+    
             `ATENÇÃO!\n\n`+
-
+    
             `Excluir todos os produtos comprados?\n\n`+
-
+    
             `Comprados na lista atual: ${quantidade}\n`+
-
+    
             `Pendentes na lista atual: ${items.length-quantidade}\n\n`+
-
-            `Somente os produtos que estiverem comprados no momento da limpeza serão excluídos.\n\n`+
-
-            `Os produtos pendentes e o histórico serão preservados.`
-
+    
+            `O histórico dos produtos que não permanecerem na lista também será excluído.\n\n`+
+    
+            `Os produtos pendentes e seus respectivos históricos serão preservados.\n\n`+
+    
+            `Esta operação não poderá ser desfeita.`
+    
         );
-
+    
         if(!confirmar)return;
-
+    
         await run(async()=>{
-
+    
             const {data,error}=await db.rpc(
                 'limpar_comprados'
             );
-
+    
             if(error)throw error;
-
+    
             fecharFormularios();
-
+    
             Destacado(null);
             MotivoDestaque('');
-
+    
             HistoricoAberto(false);
-
+    
             T('');
             St('pendente');
             B('');
-
+    
             await load();
-
+    
             Mensagem(
-
+    
                 `${data} produto(s) comprado(s) removido(s). `+
-
-                `Os pendentes foram preservados.`
-
+    
+                `Histórico dos produtos excluídos eliminado. `+
+    
+                `Pendentes e seus históricos preservados.`
+    
             );
-
+    
         });
     }
-
+    
     // TELA DE LOGIN
 
     if(!db){
