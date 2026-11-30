@@ -9,7 +9,11 @@ const url=import.meta.env.VITE_SUPABASE_URL;
 const key=import.meta.env.VITE_SUPABASE_ANON_KEY;
 const db=url&&key?createClient(url,key):null;
 
-const tipos={F:'Feira',G:'Gelado',O:'Outros'};
+const tipos={
+    F:'Feira',
+    G:'Gelado',
+    O:'Outros'
+};
 
 const operacoes={
     INCLUSAO:'Inclusão',
@@ -29,15 +33,20 @@ const vazio={
 const norm=s=>String(s??'')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g,'')
-    .trim().toLowerCase();
+    .trim()
+    .toLowerCase();
 
 function nomeUsuario(email){
+
     if(!email)return 'Não registrado';
+
     const nome=email.split('@')[0];
+
     return nome.charAt(0).toUpperCase()+nome.slice(1);
 }
 
 function dataHora(data){
+
     if(!data)return '';
 
     return new Date(data).toLocaleString('pt-BR',{
@@ -63,9 +72,17 @@ function validar(x){
         descricao:String(x.descricao??'').trim()
     };
 
-    if(!Number.isFinite(q)||q<=0||
-       !p.unidade||!tipos[p.tipo]||!p.descricao)
-        throw Error('Quantidade, unidade, tipo ou descrição inválidos');
+    if(
+        !Number.isFinite(q)||
+        q<=0||
+        !p.unidade||
+        !tipos[p.tipo]||
+        !p.descricao
+    ){
+        throw Error(
+            'Quantidade, unidade, tipo ou descrição inválidos'
+        );
+    }
 
     return p;
 }
@@ -76,6 +93,7 @@ function CamposProduto({form,setForm,focus=false}){
         <>
             <label>
                 Descrição
+
                 <input
                     autoFocus={focus}
                     required
@@ -91,6 +109,7 @@ function CamposProduto({form,setForm,focus=false}){
 
                 <label>
                     Quantidade
+
                     <input
                         required
                         inputMode="decimal"
@@ -104,6 +123,7 @@ function CamposProduto({form,setForm,focus=false}){
 
                 <label>
                     Unidade
+
                     <input
                         required
                         value={form.unidade}
@@ -116,6 +136,7 @@ function CamposProduto({form,setForm,focus=false}){
 
                 <label>
                     Tipo
+
                     <select
                         value={form.tipo}
                         onChange={e=>setForm({
@@ -123,12 +144,15 @@ function CamposProduto({form,setForm,focus=false}){
                             tipo:e.target.value
                         })}
                     >
+
                         {Object.entries(tipos).map(([k,v])=>
                             <option key={k} value={k}>
                                 {v}
                             </option>
                         )}
+
                     </select>
+
                 </label>
 
             </div>
@@ -139,12 +163,14 @@ function CamposProduto({form,setForm,focus=false}){
 function Responsavel({titulo,usuario,data,cor}){
 
     return (
+
         <div style={{
             fontSize:'11px',
             lineHeight:'1.5',
             color:cor||'#64748b',
             overflowWrap:'anywhere'
         }}>
+
             <strong>{titulo}: </strong>
 
             <span title={usuario||''}>
@@ -152,6 +178,7 @@ function Responsavel({titulo,usuario,data,cor}){
             </span>
 
             {data&&` — ${dataHora(data)}`}
+
         </div>
     );
 }
@@ -161,6 +188,7 @@ function FormularioInclusao({
 }){
 
     return (
+
         <form
             onSubmit={salvar}
             style={{
@@ -205,6 +233,7 @@ function FormularioInclusao({
 function IconePesquisa(){
 
     return (
+
         <svg
             width="18"
             height="18"
@@ -248,6 +277,7 @@ function FormularioPesquisa({
             <input
                 autoFocus
                 type="search"
+                aria-label="Pesquisar em toda a lista"
                 placeholder="Digite o nome do produto..."
                 value={termo}
                 onChange={e=>setTermo(e.target.value)}
@@ -256,9 +286,10 @@ function FormularioPesquisa({
                     if(e.key==='Escape')
                         cancelar();
 
-                    if(e.key==='Enter'&&
-                       encontrados.length===1){
-
+                    if(
+                        e.key==='Enter'&&
+                        encontrados.length===1
+                    ){
                         e.preventDefault();
                         selecionar(encontrados[0]);
                     }
@@ -316,9 +347,11 @@ function FormularioPesquisa({
                                     ?'#15803d'
                                     :'#b45309'
                             }}>
+
                                 {x.comprado
                                     ?' · Comprado'
                                     :' · Pendente'}
+
                             </span>
 
                         </div>
@@ -326,6 +359,17 @@ function FormularioPesquisa({
                         <div style={{fontSize:'11px'}}>
                             Solicitado: {nomeUsuario(x.solicitado_por)}
                         </div>
+
+                        {x.comprado&&x.comprado_de&&(
+
+                            <div style={{
+                                fontSize:'11px',
+                                color:'#15803d'
+                            }}>
+                                Comprado de: {x.comprado_de}
+                            </div>
+
+                        )}
 
                     </button>
 
@@ -358,6 +402,7 @@ function App(){
     const [senha,P]=useState('');
     const [erro,Err]=useState('');
     const [mensagem,Mensagem]=useState('');
+    const [fornecedor,Fornecedor]=useState('');
     const [items,I]=useState([]);
     const [tipo,T]=useState('');
     const [status,St]=useState('pendente');
@@ -387,8 +432,60 @@ function App(){
     const file=useRef();
     const seq=useRef(0);
     const seqHist=useRef(0);
+    const operacaoEmCurso=useRef(false);
 
     const tamanhoPagina=100;
+
+    // FORNECEDOR INDIVIDUAL POR USUÁRIO
+
+    useEffect(()=>{
+
+        if(!session?.user.id){
+
+            Fornecedor('');
+            return;
+        }
+
+        try{
+
+            const chave=
+                'fornecedor_compra_'+session.user.id;
+
+            Fornecedor(
+                localStorage.getItem(chave)||''
+            );
+
+        }catch{
+
+            Fornecedor('');
+
+        }
+
+    },[session?.user.id]);
+
+    function alterarFornecedor(valor){
+
+        Fornecedor(valor);
+
+        if(session?.user.id){
+
+            try{
+
+                localStorage.setItem(
+                    'fornecedor_compra_'+session.user.id,
+                    valor
+                );
+
+            }catch{
+
+                // Mantém o valor durante a sessão atual.
+
+            }
+
+        }
+    }
+
+    // CARREGAMENTO DOS PRODUTOS
 
     async function load(){
 
@@ -408,6 +505,7 @@ function App(){
             if(n!==seq.current)return;
 
             if(error){
+
                 Err(error.message);
                 return;
             }
@@ -427,13 +525,17 @@ function App(){
         if(!db)return;
 
         db.auth.getSession().then(({data})=>{
+
             S(data.session);
             R(true);
+
         });
 
         const {data}=db.auth.onAuthStateChange((_,s)=>{
+
             S(s);
             R(true);
+
         });
 
         return()=>data.subscription.unsubscribe();
@@ -453,33 +555,45 @@ function App(){
                 table:'produtos'
             },load)
             .subscribe(s=>{
-                if(s==='SUBSCRIBED')load();
+
+                if(s==='SUBSCRIBED')
+                    load();
+
             });
 
         const timer=setInterval(load,15000);
 
         return()=>{
+
             clearInterval(timer);
             db.removeChannel(c);
+
             ++seq.current;
             ++seqHist.current;
 
             I([]);
             N(false);
             F(vazio);
+
             IncluirAbaixo(null);
             PesquisaAbaixo(null);
             TermoPesquisa('');
+
             Destacado(null);
             MotivoDestaque('');
+
             Editando(null);
             EditForm(vazio);
+
             Historico([]);
             HistoricoAberto(false);
+
             Mensagem('');
         };
 
     },[session?.user.id]);
+
+    // POSICIONAMENTO NO PRODUTO LOCALIZADO OU INCLUÍDO
 
     const produtoDestacadoExiste=items.some(
         x=>x.id===destacado
@@ -487,7 +601,8 @@ function App(){
 
     useEffect(()=>{
 
-        if(!destacado||!produtoDestacadoExiste)return;
+        if(!destacado||!produtoDestacadoExiste)
+            return;
 
         const frame=requestAnimationFrame(()=>{
 
@@ -507,41 +622,64 @@ function App(){
         });
 
         const timer=setTimeout(()=>{
+
             Destacado(null);
             MotivoDestaque('');
+
         },4000);
 
         return()=>{
+
             cancelAnimationFrame(frame);
             clearTimeout(timer);
+
         };
 
-    },[destacado,produtoDestacadoExiste,motivoDestaque]);
+    },[
+        destacado,
+        produtoDestacadoExiste,
+        motivoDestaque
+    ]);
 
     useEffect(()=>{
 
         if(!mensagem)return;
 
         const timer=setTimeout(()=>{
+
             Mensagem('');
+
         },8000);
 
         return()=>clearTimeout(timer);
 
     },[mensagem]);
 
+    // CONTROLE DAS OPERAÇÕES
+
     async function run(fn){
+
+        if(operacaoEmCurso.current)return;
+
+        operacaoEmCurso.current=true;
 
         U(true);
         Err('');
         Mensagem('');
 
         try{
+
             await fn();
+
         }catch(e){
-            Err(e.message);
+
+            Err(e.message||String(e));
+
         }finally{
+
+            operacaoEmCurso.current=false;
             U(false);
+
         }
     }
 
@@ -580,18 +718,24 @@ function App(){
         cancelarPesquisa();
     }
 
+    // PESQUISA INDIVIDUAL
+
     function abrirPesquisa(x){
 
         const jaAberta=pesquisaAbaixo===x.id;
 
         fecharFormularios();
+
         Destacado(null);
         MotivoDestaque('');
+
         Err('');
 
         if(!jaAberta){
+
             PesquisaAbaixo(x.id);
             TermoPesquisa('');
+
         }
     }
 
@@ -607,9 +751,12 @@ function App(){
         Destacado(x.id);
     }
 
+    // INCLUSÃO DE PRODUTOS
+
     function abrirInclusao(x=null){
 
         fecharFormularios();
+
         HistoricoAberto(false);
         Err('');
 
@@ -619,9 +766,13 @@ function App(){
         });
 
         if(x){
+
             IncluirAbaixo(x.id);
+
         }else{
+
             N(true);
+
         }
     }
 
@@ -659,6 +810,8 @@ function App(){
         });
     }
 
+    // ALTERAÇÃO DE PRODUTOS
+
     function abrirAlteracao(x){
 
         fecharFormularios();
@@ -692,26 +845,55 @@ function App(){
             if(error)throw error;
 
             if(!data)
-                throw Error('Este produto não está mais disponível.');
+                throw Error(
+                    'Este produto não está mais disponível.'
+                );
 
             await load();
 
             cancelarAlteracao();
+
         });
     }
+
+    // CONFIRMAÇÃO DE COMPRA COM FORNECEDOR
 
     async function marcarProduto(id,comprado){
 
         await run(async()=>{
 
-            await write(
-                db.from('produtos')
-                .update({comprado})
+            const {data,error}=await db
+                .from('produtos')
+                .update({
+
+                    comprado:comprado,
+
+                    comprado_de:comprado
+                        ?fornecedor.trim()||null
+                        :null
+
+                })
                 .eq('id',id)
-            );
+                .eq('comprado',!comprado)
+                .select('id')
+                .maybeSingle();
+
+            if(error)throw error;
+
+            await load();
+
+            if(!data){
+
+                throw Error(
+                    'O produto foi modificado por outro usuário. Confira a lista atualizada.'
+                );
+
+            }
 
         });
     }
+
+    // HISTÓRICO DE MOVIMENTAÇÕES
 
     async function carregarHistorico(){
 
@@ -726,14 +908,23 @@ function App(){
                 .from('historico_produtos')
                 .select('*',{count:'exact'});
 
-            if(filtroHist)
-                consulta=consulta.eq('operacao',filtroHist);
+            if(filtroHist){
 
-            if(buscaHist.trim())
+                consulta=consulta.eq(
+                    'operacao',
+                    filtroHist
+                );
+
+            }
+
+            if(buscaHist.trim()){
+
                 consulta=consulta.ilike(
                     'descricao',
                     `%${buscaHist.trim()}%`
                 );
+
+            }
 
             const inicio=paginaHist*tamanhoPagina;
 
@@ -758,6 +949,7 @@ function App(){
 
             if(n===seqHist.current)
                 CarregandoHist(false);
+
         }
     }
 
@@ -776,7 +968,96 @@ function App(){
         session?.user.id
     ]);
 
-    // IMPORTAÇÃO SEM APAGAR A LISTA ATUAL
+    // EXPORTAÇÃO DE TODOS OS PRODUTOS PARA EXCEL
+
+    async function exportarExcel(){
+
+        await run(async()=>{
+
+            const produtos=[];
+            const lote=500;
+
+            for(let inicio=0;;inicio+=lote){
+
+                const {data,error}=await db
+                    .from('produtos')
+                    .select(
+                        'quantidade,unidade,tipo,descricao'
+                    )
+                    .order('descricao')
+                    .order('id')
+                    .range(inicio,inicio+lote-1);
+
+                if(error)throw error;
+
+                produtos.push(...(data||[]));
+
+                if(!data||data.length<lote)
+                    break;
+            }
+
+            if(!produtos.length){
+
+                alert(
+                    'Não existem produtos para exportar.'
+                );
+
+                return;
+            }
+
+            const linhas=produtos.map(x=>[
+                Number(x.quantidade),
+                x.unidade,
+                x.tipo,
+                x.descricao
+            ]);
+
+            const planilha=XLSX.utils.aoa_to_sheet([
+
+                [
+                    'Quantidade',
+                    'Unidade',
+                    'Tipo',
+                    'Descrição'
+                ],
+
+                ...linhas
+
+            ]);
+
+            planilha['!cols']=[
+                {wch:15},
+                {wch:12},
+                {wch:8},
+                {wch:55}
+            ];
+
+            const arquivo=XLSX.utils.book_new();
+
+            XLSX.utils.book_append_sheet(
+                arquivo,
+                planilha,
+                'Lista de Compras'
+            );
+
+            const data=new Date().toLocaleDateString(
+                'pt-BR',
+                {timeZone:'America/Sao_Paulo'}
+            ).replace(/\//g,'-');
+
+            XLSX.writeFile(
+                arquivo,
+                `Lista_de_Compras_${data}.xlsx`
+            );
+
+            Mensagem(
+                `${produtos.length} produtos exportados com sucesso.`
+            );
+
+        });
+    }
+
+    // IMPORTAÇÃO SEM EXCLUIR PRODUTOS EXISTENTES
 
     async function importar(f){
 
@@ -784,11 +1065,19 @@ function App(){
 
         await run(async()=>{
 
-            const wb=XLSX.read(await f.arrayBuffer());
+            const wb=XLSX.read(
+                await f.arrayBuffer()
+            );
 
             const rows=XLSX.utils.sheet_to_json(
+
                 wb.Sheets[wb.SheetNames[0]],
-                {header:1,defval:''}
+
+                {
+                    header:1,
+                    defval:''
+                }
+
             );
 
             const h=(rows.shift()||[]).map(norm);
@@ -800,27 +1089,37 @@ function App(){
                 'descricao'
             ];
 
-            if(cols.some(c=>!h.includes(c)))
+            if(cols.some(c=>!h.includes(c))){
+
                 throw Error(
                     'Cabeçalho obrigatório: Quantidade, Unidade, Tipo, Descrição'
                 );
 
+            }
+
             const data=rows
+
                 .map((r,i)=>({r,i}))
+
                 .filter(({r})=>
                     r.some(v=>String(v).trim())
                 )
+
                 .map(({r,i})=>{
 
                     try{
 
                         return validar(
+
                             Object.fromEntries(
+
                                 cols.map(c=>[
                                     c,
                                     r[h.indexOf(c)]
                                 ])
+
                             )
+
                         );
 
                     }catch(e){
@@ -828,6 +1127,7 @@ function App(){
                         throw Error(
                             `Linha ${i+2}: ${e.message}`
                         );
+
                     }
                 });
 
@@ -840,10 +1140,15 @@ function App(){
                 );
 
             const confirmar=confirm(
+
                 `Acrescentar ${data.length} produtos à lista atual?\n\n`+
+
                 `Nenhum produto existente será apagado.\n\n`+
+
                 `Produtos repetidos serão incluídos separadamente.\n\n`+
+
                 `Solicitante: ${nomeUsuario(session.user.email)}`
+
             );
 
             if(!confirmar)return;
@@ -856,8 +1161,10 @@ function App(){
             if(error)throw error;
 
             fecharFormularios();
+
             Destacado(null);
             MotivoDestaque('');
+
             HistoricoAberto(false);
 
             T('');
@@ -876,7 +1183,7 @@ function App(){
             file.current.value='';
     }
 
-    // EXCLUIR SOMENTE PRODUTOS COMPRADOS
+    // LIMPEZA SOMENTE DOS PRODUTOS COMPRADOS
 
     async function limparComprados(){
 
@@ -886,17 +1193,27 @@ function App(){
 
         if(!quantidade){
 
-            alert('Não existem produtos comprados para limpar.');
+            alert(
+                'Não existem produtos comprados para limpar.'
+            );
+
             return;
         }
 
         const confirmar=confirm(
+
             `ATENÇÃO!\n\n`+
+
             `Excluir todos os produtos comprados?\n\n`+
+
             `Comprados na lista atual: ${quantidade}\n`+
+
             `Pendentes na lista atual: ${items.length-quantidade}\n\n`+
+
             `Somente os produtos que estiverem comprados no momento da limpeza serão excluídos.\n\n`+
+
             `Os produtos pendentes e o histórico serão preservados.`
+
         );
 
         if(!confirmar)return;
@@ -923,24 +1240,34 @@ function App(){
             await load();
 
             Mensagem(
+
                 `${data} produto(s) comprado(s) removido(s). `+
+
                 `Os pendentes foram preservados.`
+
             );
 
         });
     }
 
-    if(!db)
+    // TELA DE LOGIN
+
+    if(!db){
+
         return (
+
             <main>
                 Configure as variáveis do Supabase.
             </main>
+
         );
+    }
 
     if(!ready)
         return <main>Carregando…</main>;
 
-    if(!session)
+    if(!session){
+
         return (
 
             <main>
@@ -962,28 +1289,35 @@ function App(){
                         if(error)throw error;
 
                         P('');
+
                     });
 
                 }}>
 
                     <label>
+
                         E-mail
+
                         <input
                             type="email"
                             required
                             value={email}
                             onChange={e=>E(e.target.value)}
                         />
+
                     </label>
 
                     <label>
+
                         Senha
+
                         <input
                             type="password"
                             required
                             value={senha}
                             onChange={e=>P(e.target.value)}
                         />
+
                     </label>
 
                     <button disabled={busy}>
@@ -996,21 +1330,32 @@ function App(){
 
             </main>
         );
+    }
 
-    const feitos=items.filter(x=>x.comprado).length;
+    // TOTAIS E FILTROS
+
+    const feitos=items.filter(
+        x=>x.comprado
+    ).length;
 
     const vis=items.filter(x=>
+
         (!tipo||x.tipo===tipo)&&
+
         (
             status==='todos'||
             !!x.comprado===(status==='comprado')
         )&&
+
         norm(x.descricao).includes(norm(busca))
+
     );
 
     const corDestaque=motivoDestaque==='pesquisa'
         ?'#2563eb'
         :'#16a34a';
+
+    // TELA PRINCIPAL
 
     return (
 
@@ -1035,9 +1380,11 @@ function App(){
                 color:'#64748b',
                 marginBottom:'12px'
             }}>
+
                 Usuário conectado: <strong>
                     {nomeUsuario(session.user.email)}
                 </strong>
+
             </div>
 
             <div className="stats">
@@ -1054,7 +1401,9 @@ function App(){
 
                 <div>
                     Pendentes
-                    <strong>{items.length-feitos}</strong>
+                    <strong>
+                        {items.length-feitos}
+                    </strong>
                 </div>
 
             </div>
@@ -1107,8 +1456,10 @@ function App(){
                         placeholder="Pesquisar produto no histórico…"
                         value={buscaHist}
                         onChange={e=>{
+
                             BuscaHist(e.target.value);
                             PaginaHist(0);
+
                         }}
                     />
 
@@ -1117,8 +1468,10 @@ function App(){
                         <select
                             value={filtroHist}
                             onChange={e=>{
+
                                 FiltroHist(e.target.value);
                                 PaginaHist(0);
+
                             }}
                         >
 
@@ -1128,9 +1481,11 @@ function App(){
 
                             {Object.entries(operacoes)
                             .map(([k,v])=>
+
                                 <option key={k} value={k}>
                                     {v}
                                 </option>
+
                             )}
 
                         </select>
@@ -1181,20 +1536,45 @@ function App(){
                                     ?'#2563eb'
                                     :'#64748b'
                             }}>
+
                                 {operacoes[h.operacao]||
                                  h.operacao}
+
                             </div>
 
                             <div style={{fontSize:'12px'}}>
+
                                 Usuário: {nomeUsuario(h.usuario)}
+
                             </div>
 
                             <div style={{
                                 fontSize:'11px',
                                 color:'#64748b'
                             }}>
+
                                 {dataHora(h.data_hora)}
+
                             </div>
+
+                            {(h.dados_novos?.comprado_de||
+                              h.dados_anteriores?.comprado_de)&&(
+
+                                <div style={{
+                                    fontSize:'12px',
+                                    color:'#15803d',
+                                    marginTop:'4px',
+                                    overflowWrap:'anywhere'
+                                }}>
+
+                                    <strong>Comprado de: </strong>
+
+                                    {h.dados_novos?.comprado_de||
+                                     h.dados_anteriores?.comprado_de}
+
+                                </div>
+
+                            )}
 
                             {h.operacao==='ALTERACAO'&&(
 
@@ -1222,15 +1602,21 @@ function App(){
                                             return null;
 
                                         return (
+
                                             <div key={campo}>
+
                                                 <b>{titulo}: </b>
+
                                                 {campo==='tipo'
                                                     ?tipos[antes]||antes
                                                     :String(antes??'')}
+
                                                 {' → '}
+
                                                 {campo==='tipo'
                                                     ?tipos[depois]||depois
                                                     :String(depois??'')}
+
                                             </div>
                                         );
                                     })}
@@ -1261,14 +1647,18 @@ function App(){
                         </button>
 
                         <span style={{fontSize:'12px'}}>
+
                             Página {paginaHist+1} de {
+
                                 Math.max(
                                     1,
                                     Math.ceil(
                                         totalHist/tamanhoPagina
                                     )
                                 )
+
                             }
+
                         </span>
 
                         <button
@@ -1296,8 +1686,10 @@ function App(){
                         placeholder="Pesquisar produto…"
                         value={busca}
                         onChange={e=>{
+
                             fecharFormularios();
                             B(e.target.value);
+
                         }}
                     />
 
@@ -1312,8 +1704,10 @@ function App(){
                                     tipo===k?'':'secondary'
                                 }
                                 onClick={()=>{
+
                                     fecharFormularios();
                                     T(k);
+
                                 }}
                             >
                                 {v}
@@ -1337,8 +1731,10 @@ function App(){
                                     status===k?'':'secondary'
                                 }
                                 onClick={()=>{
+
                                     fecharFormularios();
                                     St(k);
+
                                 }}
                             >
                                 {v}
@@ -1359,14 +1755,17 @@ function App(){
                                     className={`${x.tipo} ${x.comprado?'done':''}`}
                                     style={{
                                         display:'block',
+
                                         outline:destacado===x.id
                                             ?`3px solid ${corDestaque}`
                                             :undefined,
+
                                         background:destacado===x.id
                                             ?motivoDestaque==='pesquisa'
                                                 ?'#dbeafe'
                                                 :'#dcfce7'
                                             :undefined,
+
                                         transition:'background 0.3s'
                                     }}
                                 >
@@ -1428,9 +1827,11 @@ function App(){
                                                 <b>{x.descricao}</b>
 
                                                 <small>
+
                                                     {x.quantidade}
                                                     {' '}{x.unidade}
                                                     {' · '}{tipos[x.tipo]}
+
                                                 </small>
 
                                             </span>
@@ -1462,7 +1863,9 @@ function App(){
                                                     abrirPesquisa(x)
                                                 }
                                             >
+
                                                 <IconePesquisa/>
+
                                             </button>
 
                                             <button
@@ -1523,9 +1926,11 @@ function App(){
                                                         run(async()=>{
 
                                                             await write(
+
                                                                 db.from('produtos')
                                                                 .delete()
                                                                 .eq('id',x.id)
+
                                                             );
 
                                                             if(editando===x.id)
@@ -1538,6 +1943,7 @@ function App(){
                                                                 cancelarPesquisa();
 
                                                         });
+
                                                     }
 
                                                 }}
@@ -1585,6 +1991,27 @@ function App(){
 
                                         )}
 
+                                        {/* FORNECEDOR DA COMPRA */}
+
+                                        {x.comprado&&x.comprado_de&&(
+
+                                            <div style={{
+                                                fontSize:'11px',
+                                                lineHeight:'1.5',
+                                                color:'#15803d',
+                                                overflowWrap:'anywhere'
+                                            }}>
+
+                                                <strong>
+                                                    Comprado de:
+                                                </strong>
+
+                                                {' '}{x.comprado_de}
+
+                                            </div>
+
+                                        )}
+
                                         {destacado===x.id&&(
 
                                             <div style={{
@@ -1593,9 +2020,11 @@ function App(){
                                                 fontWeight:'bold',
                                                 marginTop:'4px'
                                             }}>
+
                                                 {motivoDestaque==='pesquisa'
                                                     ?'Produto localizado'
                                                     :'✓ Produto incluído com sucesso'}
+
                                             </div>
 
                                         )}
@@ -1679,7 +2108,11 @@ function App(){
                         ))}
 
                         {!vis.length&&
-                            <p>Nenhum produto nesta visualização.</p>
+
+                            <p>
+                                Nenhum produto nesta visualização.
+                            </p>
+
                         }
 
                     </section>
@@ -1703,12 +2136,89 @@ function App(){
                     Operações gerais
                 </h3>
 
+                {/* CAMPO COMPRANDO DE */}
+
+                <div style={{
+                    border:'1px solid #cbd5e1',
+                    borderRadius:'8px',
+                    padding:'12px',
+                    marginBottom:'12px',
+                    background:fornecedor.trim()
+                        ?'#f0fdf4'
+                        :'transparent'
+                }}>
+
+                    <label
+                        htmlFor="fornecedor-compra"
+                        style={{
+                            fontWeight:'bold',
+                            color:'#15803d'
+                        }}
+                    >
+                        Comprando de:
+                    </label>
+
+                    <div style={{
+                        display:'flex',
+                        alignItems:'center',
+                        gap:'8px'
+                    }}>
+
+                        <input
+                            id="fornecedor-compra"
+                            type="text"
+                            placeholder="Nome do fornecedor (opcional)"
+                            value={fornecedor}
+                            disabled={busy}
+                            onChange={e=>
+                                alterarFornecedor(e.target.value)
+                            }
+                            style={{
+                                flex:1,
+                                minWidth:0,
+                                margin:0
+                            }}
+                        />
+
+                        <button
+                            type="button"
+                            className="secondary"
+                            disabled={busy}
+                            onClick={()=>
+                                alterarFornecedor('')
+                            }
+                        >
+                            Limpar
+                        </button>
+
+                    </div>
+
+                    <small style={{
+                        display:'block',
+                        color:'#64748b',
+                        marginTop:'6px'
+                    }}>
+
+                        {fornecedor.trim()
+
+                            ?`As próximas compras serão registradas com o fornecedor: ${fornecedor.trim()}`
+
+                            :'As próximas compras serão registradas sem fornecedor.'
+
+                        }
+
+                    </small>
+
+                </div>
+
                 <input
                     hidden
                     ref={file}
                     type="file"
                     accept=".xlsx,.xls"
-                    onChange={e=>importar(e.target.files[0])}
+                    onChange={e=>
+                        importar(e.target.files[0])
+                    }
                 />
 
                 <div style={{
@@ -1716,6 +2226,8 @@ function App(){
                     gridTemplateColumns:'repeat(2,minmax(0,1fr))',
                     gap:'10px'
                 }}>
+
+                    {/* IMPORTAR EXCEL */}
 
                     <button
                         type="button"
@@ -1729,6 +2241,23 @@ function App(){
                     >
                         Importar Excel
                     </button>
+
+                    {/* EXPORTAR EXCEL */}
+
+                    <button
+                        type="button"
+                        disabled={busy}
+                        style={{
+                            background:'#15803d',
+                            color:'#fff',
+                            padding:'12px'
+                        }}
+                        onClick={exportarExcel}
+                    >
+                        Exportar Excel
+                    </button>
+
+                    {/* INCLUIR PRODUTO */}
 
                     <button
                         type="button"
@@ -1750,6 +2279,8 @@ function App(){
                         + Incluir produto
                     </button>
 
+                    {/* HISTÓRICO */}
+
                     <button
                         type="button"
                         disabled={busy}
@@ -1761,7 +2292,9 @@ function App(){
                         onClick={()=>{
 
                             fecharFormularios();
+
                             PaginaHist(0);
+
                             HistoricoAberto(!historicoAberto);
 
                             window.scrollTo({
@@ -1771,15 +2304,20 @@ function App(){
 
                         }}
                     >
+
                         {historicoAberto
                             ?'Voltar à lista'
                             :'Histórico'}
+
                     </button>
+
+                    {/* LIMPAR SOMENTE COMPRADOS */}
 
                     <button
                         type="button"
                         disabled={busy||feitos===0}
                         style={{
+                            gridColumn:'1 / -1',
                             background:'#dc2626',
                             color:'#fff',
                             padding:'12px',
@@ -1787,7 +2325,9 @@ function App(){
                         }}
                         onClick={limparComprados}
                     >
+
                         Limpar comprados ({feitos})
+
                     </button>
 
                 </div>
@@ -1821,9 +2361,14 @@ function App(){
                 )}
 
                 {erro&&(
-                    <p role="alert" style={{color:'#dc2626'}}>
+
+                    <p
+                        role="alert"
+                        style={{color:'#dc2626'}}
+                    >
                         {erro}
                     </p>
+
                 )}
 
             </footer>
