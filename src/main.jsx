@@ -404,7 +404,7 @@ function App(){
     const [mensagem,Mensagem]=useState('');
     const [fornecedor,Fornecedor]=useState('');
     const [items,I]=useState([]);
-    const [tipo,T]=useState('');
+    const [categorias,T]=useState(()=>Object.keys(tipos));
     const [status,St]=useState('pendente');
     const [busca,B]=useState('');
     const [novo,N]=useState(false);
@@ -743,7 +743,7 @@ function App(){
 
         fecharFormularios();
 
-        T('');
+        T(Object.keys(tipos));
         St('todos');
         B('');
 
@@ -762,7 +762,7 @@ function App(){
 
         F({
             ...vazio,
-            tipo:x?.tipo||tipo||'F'
+            tipo:x?.tipo||(categorias.length===1?categorias[0]:'F')
         });
 
         if(x){
@@ -798,7 +798,7 @@ function App(){
 
             cancelarInclusao();
 
-            T('');
+            T(Object.keys(tipos));
             St('pendente');
             B('');
 
@@ -982,7 +982,7 @@ function App(){
                 const {data,error}=await db
                     .from('produtos')
                     .select(
-                        'quantidade,unidade,tipo,descricao'
+                        'quantidade,unidade,tipo,descricao,comprado,comprado_de'
                     )
                     .order('descricao')
                     .order('id')
@@ -1009,7 +1009,9 @@ function App(){
                 Number(x.quantidade),
                 x.unidade,
                 x.tipo,
-                x.descricao
+                x.descricao,
+                x.comprado ? 'SIM' : 'NÃO',
+                x.comprado ? (x.comprado_de ?? '') : ''
             ]);
 
             const planilha=XLSX.utils.aoa_to_sheet([
@@ -1018,7 +1020,9 @@ function App(){
                     'Quantidade',
                     'Unidade',
                     'Tipo',
-                    'Descrição'
+                    'Descrição',
+                    'Comprado',
+                    'Fornecedor'
                 ],
 
                 ...linhas
@@ -1029,7 +1033,9 @@ function App(){
                 {wch:15},
                 {wch:12},
                 {wch:8},
-                {wch:55}
+                {wch:55},
+                {wch:12},
+                {wch:35}
             ];
 
             const arquivo=XLSX.utils.book_new();
@@ -1167,7 +1173,7 @@ function App(){
 
             HistoricoAberto(false);
 
-            T('');
+            T(Object.keys(tipos));
             St('pendente');
             B('');
 
@@ -1235,7 +1241,7 @@ function App(){
     
             HistoricoAberto(false);
     
-            T('');
+            T(Object.keys(tipos));
             St('pendente');
             B('');
     
@@ -1344,7 +1350,7 @@ function App(){
 
     const vis=items.filter(x=>
 
-        (!tipo||x.tipo===tipo)&&
+        categorias.includes(x.tipo)&&
 
         (
             status==='todos'||
@@ -1704,13 +1710,18 @@ function App(){
 
                             <button
                                 key={k}
+                                aria-pressed={k===''?categorias.length===Object.keys(tipos).length:categorias.includes(k)}
                                 className={
-                                    tipo===k?'':'secondary'
+                                    (k===''?categorias.length===Object.keys(tipos).length:categorias.includes(k))?'':'secondary'
                                 }
                                 onClick={()=>{
 
                                     fecharFormularios();
-                                    T(k);
+                                    T(atuais=>k===''
+                                        ?Object.keys(tipos)
+                                        :atuais.includes(k)
+                                            ?atuais.filter(c=>c!==k)
+                                            :[...atuais,k]);
 
                                 }}
                             >
