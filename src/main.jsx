@@ -87,6 +87,15 @@ function validar(x){
     return p;
 }
 
+const moeda=v=>v==null?'Não informado':Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+function lerPreco(v){
+    const t=v.trim();
+    if(!t)return null;
+    if(!/^\d{1,12}([,.]\d{1,2})?$/.test(t))throw Error('Informe um valor unitário válido, com até duas casas decimais.');
+    return Number(t.replace(',','.'));
+}
+const totalCompra=x=>x.valor_unitario==null?null:Math.round((Number(x.quantidade)*Number(x.valor_unitario)+Number.EPSILON)*100)/100;
+
 function CamposProduto({form,setForm,focus=false}){
 
     return (
@@ -410,6 +419,9 @@ function App(){
     const [novo,N]=useState(false);
     const [form,F]=useState(vazio);
     const [busy,U]=useState(false);
+    const [compra,Compra]=useState(null);
+    const [preco,Preco]=useState('');
+    const [erroPreco,ErroPreco]=useState('');
 
     const [incluirAbaixo,IncluirAbaixo]=useState(null);
     const [destacado,Destacado]=useState(null);
@@ -571,6 +583,7 @@ function App(){
             ++seq.current;
             ++seqHist.current;
 
+            Compra(null);
             I([]);
             N(false);
             F(vazio);
@@ -858,38 +871,40 @@ function App(){
 
     // CONFIRMAÇÃO DE COMPRA COM FORNECEDOR
 
-    async function marcarProduto(id,comprado){
+    function abrirCompra(x){
+        fecharFormularios();
+        Compra(x);
+        Preco(x.valor_unitario==null?'':String(x.valor_unitario).replace('.',','));
+        ErroPreco('');
+    }
 
+    async function marcarProduto(x,comprado){
+        if(comprado){abrirCompra(x);return;}
         await run(async()=>{
-
-            const {data,error}=await db
-                .from('produtos')
-                .update({
-
-                    comprado:comprado,
-
-                    comprado_de:comprado
-                        ?fornecedor.trim()||null
-                        :null
-
-                })
-                .eq('id',id)
-                .eq('comprado',!comprado)
-                .select('id')
-                .maybeSingle();
-
+            const {data,error}=await db.from('produtos')
+                .update({comprado:false,comprado_de:null,valor_unitario:null})
+                .eq('id',x.id).eq('comprado',true).select('id').maybeSingle();
             if(error)throw error;
-
             await load();
+            if(!data)throw Error('O produto foi modificado por outro usuário.');
+        });
+    }
 
-            if(!data){
-
-                throw Error(
-                    'O produto foi modificado por outro usuário. Confira a lista atualizada.'
-                );
-
-            }
-
+    async function salvarCompra(e){
+        e.preventDefault();
+        let valor;
+        try{valor=lerPreco(preco);}catch(e){ErroPreco(e.message);return;}
+        ErroPreco('');
+        await run(async()=>{
+            const dados=compra.comprado?{valor_unitario:valor}:{comprado:true,comprado_de:fornecedor.trim()||null,valor_unitario:valor};
+            let consulta=db.from('produtos').update(dados).eq('id',compra.id)
+                .eq('comprado',!!compra.comprado).eq('quantidade',compra.quantidade).eq('unidade',compra.unidade);
+            consulta=compra.valor_unitario==null?consulta.is('valor_unitario',null):consulta.eq('valor_unitario',compra.valor_unitario);
+            const {data,error}=await consulta.select('id').maybeSingle();
+            if(error){ErroPreco(error.message);throw error;}
+            await load();
+            if(!data){Compra(null);throw Error('O produto foi modificado por outro usuário. Confira a lista atualizada.');}
+            Compra(null);
         });
     }
 
@@ -982,7 +997,7 @@ function App(){
                 const {data,error}=await db
                     .from('produtos')
                     .select(
-                        'quantidade,unidade,tipo,descricao,comprado,comprado_de'
+                        'quantidade,unidade,tipo,descricao,comprado,comprado_de,valor_unitario'
                     )
                     .order('descricao')
                     .order('id')
@@ -1011,7 +1026,9 @@ function App(){
                 x.tipo,
                 x.descricao,
                 x.comprado ? 'SIM' : 'NÃO',
-                x.comprado ? (x.comprado_de ?? '') : ''
+                x.comprado ? (x.comprado_de ?? '') : '',
+                x.comprado&&x.valor_unitario!=null?Number(x.valor_unitario):null,
+                x.comprado?totalCompra(x):null
             ]);
 
             const planilha=XLSX.utils.aoa_to_sheet([
@@ -1022,7 +1039,9 @@ function App(){
                     'Tipo',
                     'Descrição',
                     'Comprado',
-                    'Fornecedor'
+                    'Fornecedor',
+                    'Valor unitário',
+                    'Valor total'
                 ],
 
                 ...linhas
@@ -1035,9 +1054,19 @@ function App(){
                 {wch:8},
                 {wch:55},
                 {wch:12},
-                {wch:35}
+                {wch:35}, {wch:18}, {wch:18}
             ];
 
+            for(let i=2;i<=linhas.length+1;i++){
+                for(const c of ['G','H'])if(planilha[c+i])planilha[c+i].z='"R$" #,##0.00';
+            }
+            const resumo=XLSX.utils.aoa_to_sheet([
+                ['Resumo','Valor'],
+                ['Total das compras com preço',Math.round(linhas.reduce((a,l)=>a+(l[7]??0),0)*100)/100],
+                ['Comprados sem preço',produtos.filter(x=>x.comprado&&x.valor_unitario==null).length]
+            ]);
+            resumo.B2.z='"R$" #,##0.00';
+            resumo['!cols']=[{wch:35},{wch:20}];
             const arquivo=XLSX.utils.book_new();
 
             XLSX.utils.book_append_sheet(
@@ -1045,6 +1074,8 @@ function App(){
                 planilha,
                 'Lista de Compras'
             );
+
+            XLSX.utils.book_append_sheet(arquivo,resumo,'Resumo');
 
             const data=new Date().toLocaleDateString(
                 'pt-BR',
@@ -1586,6 +1617,9 @@ function App(){
 
                             )}
 
+                            {h.operacao!=='ALTERACAO'&&(h.dados_novos?.valor_unitario!=null||h.dados_anteriores?.valor_unitario!=null)&&(
+                                <div style={{fontSize:'12px'}}>Valor unitário: {moeda(h.dados_novos?.valor_unitario??h.dados_anteriores?.valor_unitario)}</div>
+                            )}
                             {h.operacao==='ALTERACAO'&&(
 
                                 <div style={{
@@ -1599,7 +1633,8 @@ function App(){
                                         ['descricao','Descrição'],
                                         ['quantidade','Quantidade'],
                                         ['unidade','Unidade'],
-                                        ['tipo','Categoria']
+                                        ['tipo','Categoria'],
+                                        ['valor_unitario','Valor unitário']
                                     ].map(([campo,titulo])=>{
 
                                         const antes=
@@ -1619,13 +1654,13 @@ function App(){
 
                                                 {campo==='tipo'
                                                     ?tipos[antes]||antes
-                                                    :String(antes??'')}
+                                                    :campo==='valor_unitario'?moeda(antes):String(antes??'')}
 
                                                 {' → '}
 
                                                 {campo==='tipo'
                                                     ?tipos[depois]||depois
-                                                    :String(depois??'')}
+                                                    :campo==='valor_unitario'?moeda(depois):String(depois??'')}
 
                                             </div>
                                         );
@@ -1827,7 +1862,7 @@ function App(){
                                                 }
                                                 onChange={e=>
                                                     marcarProduto(
-                                                        x.id,
+                                                        x,
                                                         e.target.checked
                                                     )
                                                 }
@@ -2027,6 +2062,12 @@ function App(){
 
                                         )}
 
+                                        {x.comprado&&(
+                                            <div style={{fontSize:'12px',color:'#15803d',marginTop:4}}>
+                                                Valor unitário: {moeda(x.valor_unitario)} · Total: {moeda(totalCompra(x))}
+                                                <button type="button" className="secondary" disabled={busy} style={{marginLeft:6,padding:'4px 8px'}} onClick={()=>abrirCompra(x)}>Alterar preço</button>
+                                            </div>
+                                        )}
                                         {destacado===x.id&&(
 
                                             <div style={{
@@ -2136,6 +2177,20 @@ function App(){
 
             )}
 
+            {compra&&(
+                <div style={{position:'fixed',inset:0,zIndex:9999,background:'rgba(0,0,0,.55)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+                    <form role="dialog" aria-modal="true" aria-label="Valor da compra" onSubmit={salvarCompra} style={{background:'#fff',color:'#1e293b',padding:20,borderRadius:12,width:'100%',maxWidth:420,maxHeight:'90vh',overflowY:'auto'}}>
+                        <h3>{compra.comprado?'Alterar preço':'Confirmar compra'}</h3>
+                        <strong>{compra.descricao}</strong>
+                        <p>{compra.quantidade} {compra.unidade}</p>
+                        <label>Valor unitário (R$)<input autoFocus inputMode="decimal" placeholder="Opcional" value={preco} disabled={busy} onChange={e=>Preco(e.target.value)}/></label>
+                        <p>Valor total: <strong>{/^\d{1,12}([,.]\d{1,2})?$/.test(preco.trim())?moeda(totalCompra({...compra,valor_unitario:Number(preco.replace(',','.'))})):'—'}</strong></p>
+                        {(compra.comprado?compra.comprado_de:fornecedor.trim())&&<p>Fornecedor: {compra.comprado?compra.comprado_de:fornecedor.trim()}</p>}
+                        {erroPreco&&<p role="alert">{erroPreco}</p>}
+                        <div className="actions"><button disabled={busy}>{compra.comprado?'Salvar preço':'Confirmar compra'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>Compra(null)}>Cancelar</button></div>
+                    </form>
+                </div>
+            )}
             {/* OPERAÇÕES GERAIS NO FINAL DA PÁGINA */}
 
             <footer style={{
