@@ -896,10 +896,11 @@ function App(){
         try{valor=lerPreco(preco);}catch(e){ErroPreco(e.message);return;}
         ErroPreco('');
         await run(async()=>{
-            const dados=compra.comprado?{valor_unitario:valor}:{comprado:true,comprado_de:fornecedor.trim()||null,valor_unitario:valor};
+            const dados=compra.comprado?{valor_unitario:valor,comprado_de:fornecedor.trim()||null}:{comprado:true,comprado_de:fornecedor.trim()||null,valor_unitario:valor};
             let consulta=db.from('produtos').update(dados).eq('id',compra.id)
                 .eq('comprado',!!compra.comprado).eq('quantidade',compra.quantidade).eq('unidade',compra.unidade);
             consulta=compra.valor_unitario==null?consulta.is('valor_unitario',null):consulta.eq('valor_unitario',compra.valor_unitario);
+            if(compra.comprado)consulta=compra.comprado_de==null?consulta.is('comprado_de',null):consulta.eq('comprado_de',compra.comprado_de);
             const {data,error}=await consulta.select('id').maybeSingle();
             if(error){ErroPreco(error.message);throw error;}
             await load();
@@ -1598,8 +1599,7 @@ function App(){
 
                             </div>
 
-                            {(h.dados_novos?.comprado_de||
-                              h.dados_anteriores?.comprado_de)&&(
+                            {(h.dados_novos ? h.dados_novos.comprado_de : h.dados_anteriores?.comprado_de)&&(
 
                                 <div style={{
                                     fontSize:'12px',
@@ -1610,8 +1610,7 @@ function App(){
 
                                     <strong>Comprado de: </strong>
 
-                                    {h.dados_novos?.comprado_de||
-                                     h.dados_anteriores?.comprado_de}
+                                    {h.dados_novos ? h.dados_novos.comprado_de : h.dados_anteriores?.comprado_de}
 
                                 </div>
 
@@ -1634,7 +1633,8 @@ function App(){
                                         ['quantidade','Quantidade'],
                                         ['unidade','Unidade'],
                                         ['tipo','Categoria'],
-                                        ['valor_unitario','Valor unitário']
+                                        ['valor_unitario','Valor unitário'],
+                                        ['comprado_de','Fornecedor']
                                     ].map(([campo,titulo])=>{
 
                                         const antes=
@@ -2185,7 +2185,7 @@ function App(){
                         <p>{compra.quantidade} {compra.unidade}</p>
                         <label>Valor unitário (R$)<input autoFocus inputMode="decimal" placeholder="Opcional" value={preco} disabled={busy} onChange={e=>Preco(e.target.value)}/></label>
                         <p>Valor total: <strong>{/^\d{1,12}([,.]\d{1,2})?$/.test(preco.trim())?moeda(totalCompra({...compra,valor_unitario:Number(preco.replace(',','.'))})):'—'}</strong></p>
-                        {(compra.comprado?compra.comprado_de:fornecedor.trim())&&<p>Fornecedor: {compra.comprado?compra.comprado_de:fornecedor.trim()}</p>}
+                        <p>Fornecedor: {fornecedor.trim()||'Não informado'}</p>
                         {erroPreco&&<p role="alert">{erroPreco}</p>}
                         <div className="actions"><button disabled={busy}>{compra.comprado?'Salvar preço':'Confirmar compra'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>Compra(null)}>Cancelar</button></div>
                     </form>
